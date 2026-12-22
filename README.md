@@ -75,6 +75,11 @@ Demo account (vegetarian, peanut allergy, Bengaluru): `demo@twiggy.test` / `twig
 
 ---
 
+## Try a group order
+Add a dish, press **Order with friends** in the cart, and open the link in a private window. Pick a diet and allergies there: unsafe dishes are hidden, and the owner's cart shows who added what.
+
+---
+
 ## Demo page
 
 `/demo` is a guided tour: six live agent scenarios, four safety attacks that run against the API (no LLM needed), and a one-click MCP test token.
@@ -112,6 +117,7 @@ npx @modelcontextprotocol/inspector
 Automated smoke test against a running server (real MCP client, full order flow + a guardrail refusal):
 ```bash
 cd server && npm run mcp:smoke
+npm test          # guardrail unit tests
 ```
 
 ---
@@ -129,6 +135,10 @@ cd server && npm run mcp:smoke
 | **G1** | Streaming replies + readable tool-call trace | ✅ |
 | **G2** | Preference memory from past orders | ✅ last 3 orders given to the agent |
 | **G3** | Live order tracking pushed into chat (SSE) | ✅ |
+| **Bonus** | Group orders: friends join by link, each with their own diet and allergy checks, bill split per person | ✅ |
+| **Bonus** | Time-of-day and live weather suggestions | ✅ |
+| **Extra** | In-chat order card for MCP Apps hosts | ◻️ tested against a stand-in host, not yet in Claude or ChatGPT |
+| **Extra** | Profile editing, safety checks on every preview | ✅ |
 | **Bonus** | Voice ordering (speech in and out, browser Web Speech API) and Hinglish | ◻️ built, voice needs a manual mic check |
 
 ---

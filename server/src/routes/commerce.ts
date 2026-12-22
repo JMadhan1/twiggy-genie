@@ -3,6 +3,7 @@ import { z } from "zod";
 import { requireAuth } from "./middleware.js";
 import { getUser, toProfile, createEvalUser } from "../commerce/users.js";
 import { searchRestaurants, getMenu } from "../commerce/restaurants.js";
+import { shareCart, viewGroup, addGroupItem } from "../commerce/group.js";
 import {
   getCartView,
   addToCart,
@@ -33,8 +34,35 @@ commerceRouter.post("/eval/token", async (req, res) => {
   res.json({ token });
 });
 
+// ---- Group order (PUBLIC — the unguessable share code is the permission) ----
+const eaterShape = {
+  diet: z.enum(["veg", "egg", "eggetarian", "nonveg", "jain"]),
+  allergens: z.array(z.string().max(20)).max(10),
+};
+commerceRouter.get("/group/:code", async (req, res) => {
+  const eater = z.object(eaterShape).parse({
+    diet: req.query.diet ?? "veg",
+    allergens: String(req.query.allergens ?? "").split(",").filter(Boolean),
+  });
+  res.json(await viewGroup(String(req.params.code), eater));
+});
+const groupItemSchema = z.object({
+  ...eaterShape,
+  name: z.string(),
+  dishId: z.string(),
+  qty: z.number().int().min(1).max(10),
+});
+commerceRouter.post("/group/:code/items", async (req, res) => {
+  const b = groupItemSchema.parse(req.body);
+  res.json(await addGroupItem(String(req.params.code), b.name, b, b.dishId, b.qty));
+});
+
 // ---- Everything below requires auth ----
 commerceRouter.use(requireAuth);
+
+commerceRouter.post("/group", async (req, res) => {
+  res.json(await shareCart(req.userId!));
+});
 
 const searchSchema = z.object({
   city: z.string().optional(),
@@ -46,6 +74,7 @@ const searchSchema = z.object({
   maxSpice: z.coerce.number().optional(),
   minSpice: z.coerce.number().optional(),
   openNow: z.coerce.boolean().optional(),
+  vegOnly: z.coerce.boolean().optional(),
   includeUnsafe: z.coerce.boolean().optional(),
   limit: z.coerce.number().optional(),
 });
@@ -75,10 +104,10 @@ commerceRouter.post("/cart/items", async (req, res) => {
   res.json(await addToCart(req.userId!, dishId, qty ?? 1));
 });
 
-const qtySchema = z.object({ qty: z.number().int() });
+const qtySchema = z.object({ qty: z.number().int(), guest: z.string().max(16).optional() });
 commerceRouter.patch("/cart/items/:dishId", async (req, res) => {
-  const { qty } = qtySchema.parse(req.body);
-  res.json(await setCartItemQty(req.userId!, req.params.dishId, qty));
+  const { qty, guest } = qtySchema.parse(req.body);
+  res.json(await setCartItemQty(req.userId!, req.params.dishId, qty, guest));
 });
 
 commerceRouter.delete("/cart/items/:dishId", async (req, res) => {

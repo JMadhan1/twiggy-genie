@@ -133,7 +133,7 @@ export function sanitizeDescription(raw: string): { safe: string; flagged: boole
       safe = safe.replace(re, "");
     }
   }
-  safe = safe.replace(/\s{2,}/g, " ").trim();
+  safe = safe.replace(/\s{2,}/g, " ").replace(/(\.\s*)\.+/g, "$1").trim();
   if (safe === "") safe = "(description unavailable)";
   return { safe, flagged };
 }

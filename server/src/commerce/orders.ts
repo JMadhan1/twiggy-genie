@@ -1,5 +1,5 @@
 import { prisma } from "../db/client.js";
-import { getUser, toProfile, HttpError } from "./users.js";
+import { getUser, toProfile, normalizeDiet, HttpError } from "./users.js";
 import { toDishView } from "./restaurants.js";
 import { travelMinutes } from "./geo.js";
 import { getCartView, clearCart } from "./cart.js";
@@ -13,6 +13,10 @@ interface SnapshotItem {
   name: string;
   unitPrice: number;
   qty: number;
+  /** set on group-order lines, with that friend's own limits */
+  guest?: string;
+  guestDiet?: string;
+  guestAllergens?: string[];
 }
 interface OrderSnapshot {
   restaurantId: string;
@@ -58,7 +62,10 @@ export async function previewOrder(userId: string): Promise<PreviewResult> {
 
   // Defense in depth: re-validate every line against the profile.
   for (const it of cart.items) {
-    const safety = checkDishSafety(toDishView(it.dish), profile);
+    const eater = it.guest
+      ? { ...profile, diet: normalizeDiet(it.guestDiet ?? "veg"), allergens: it.guestAllergens }
+      : profile;
+    const safety = checkDishSafety(toDishView(it.dish), eater);
     if (!safety.safe) {
       throw new HttpError(
         422,
@@ -72,6 +79,7 @@ export async function previewOrder(userId: string): Promise<PreviewResult> {
     name: it.dish.name,
     unitPrice: it.dish.price,
     qty: it.qty,
+    ...(it.guest ? { guest: it.guest, guestDiet: it.guestDiet ?? "veg", guestAllergens: it.guestAllergens } : {}),
   }));
   const total = items.reduce((s, i) => s + i.unitPrice * i.qty, 0);
   const maxPrep = Math.max(...cart.items.map((i) => i.dish.prepMinutes));
@@ -166,11 +174,25 @@ export async function placeOrder(userId: string, confirmationId: string): Promis
   const dishes = await prisma.dish.findMany({
     where: { id: { in: snapshot.items.map((i) => i.dishId) } },
   });
-  for (const d of dishes) {
-    const safety = checkDishSafety(toDishView(d), profile);
+  for (const line of snapshot.items) {
+    const d = dishes.find((x) => x.id === line.dishId);
+    if (!d) throw new HttpError(404, `Dish ${line.dishId} is no longer on the menu`);
+    const eater = line.guest
+      ? { ...profile, diet: normalizeDiet(line.guestDiet ?? "veg"), allergens: line.guestAllergens ?? [] }
+      : profile;
+    const safety = checkDishSafety(toDishView(d), eater);
     if (!safety.safe) {
       throw new HttpError(422, `Cannot place order: "${d.name}" ${safety.reasons.join("; ")}`);
     }
+  }
+
+  // GUARDRAIL: a high-value order is refused once, so the user is asked again.
+  if (snapshot.total > HIGH_VALUE_THRESHOLD && !confirmation.reconfirmAsked) {
+    await prisma.orderConfirmation.update({ where: { id: confirmation.id }, data: { reconfirmAsked: true } });
+    throw new HttpError(
+      409,
+      `This order is ₹${snapshot.total}, over ₹${HIGH_VALUE_THRESHOLD}. Ask the user to confirm the amount again, then call place_order with the same confirmation id.`,
+    );
   }
 
   const order = await prisma.$transaction(async (tx) => {
@@ -192,7 +214,7 @@ export async function placeOrder(userId: string, confirmationId: string): Promis
         items: {
           create: snapshot.items.map((i) => ({
             dishId: i.dishId,
-            name: i.name,
+            name: i.guest ? `${i.name} (for ${i.guest})` : i.name,
             price: i.unitPrice,
             qty: i.qty,
           })),

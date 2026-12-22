@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { streamChat, type ChatMessage, type GenieEvent } from "../lib/api.ts";
+import { streamChat, type ChatMessage, type GenieEvent, type OrderView, type PublicUser } from "../lib/api.ts";
 import { Confetti, RichText } from "../lib/ui.tsx";
 import { Icon, Logo, foodFor, photo, type Food } from "../lib/art.tsx";
+import { getMoment, type Moment } from "../lib/moment.ts";
 
 interface ToolEvent {
   name: string;
@@ -17,7 +18,7 @@ interface UiMessage {
 }
 interface Preview {
   restaurantName: string;
-  items: { name: string; qty: number; unitPrice: number }[];
+  items: { name: string; qty: number; unitPrice: number; guest?: string }[];
   total: number;
   etaMinutes: number;
   deliveryAddress: string;
@@ -89,7 +90,25 @@ function speak(text: string) {
   window.speechSynthesis?.speak(u);
 }
 
-export function Chat({ onActivity }: { onActivity: () => void }) {
+interface Props {
+  onActivity: () => void;
+  user: PublicUser | null;
+  order: OrderView | null;
+}
+
+const LIVE: Record<string, [string, string]> = {
+  PLACED: ["receipt", "Order placed"],
+  ACCEPTED: ["check", "The restaurant accepted it"],
+  PREPARING: ["spark", "Your food is being cooked"],
+  OUT_FOR_DELIVERY: ["bike", "Your rider is on the way"],
+  DELIVERED: ["star", "Delivered. Enjoy!"],
+};
+
+export function Chat({ onActivity, user, order }: Props) {
+  const [moment, setMoment] = useState<Moment | null>(null);
+  useEffect(() => {
+    if (user) getMoment(user.city).then(setMoment);
+  }, [user?.city]);
   const [messages, setMessages] = useState<UiMessage[]>([]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
@@ -100,7 +119,7 @@ export function Chat({ onActivity }: { onActivity: () => void }) {
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
-  }, [messages]);
+  }, [messages, busy, order?.status]);
 
   useEffect(() => {
     if (!party) return;
@@ -196,8 +215,15 @@ export function Chat({ onActivity }: { onActivity: () => void }) {
           <div className="hero">
             <h1>Hungry? <span className="mark">Just say it.</span></h1>
             <p>Genie finds it, keeps it safe for your diet and allergies, and waits for your yes.</p>
+            {moment && <div className="now"><Icon name="clock" size={14} /> {moment.line}</div>}
             <div className="cravings">
-              {SUGGESTIONS.map((s, i) => (
+              {[
+                ...(order
+                  ? [{ food: foodFor(order.items[0]?.name ?? ""), title: "Your usual", text: `Order my usual from ${order.restaurantName}` }]
+                  : []),
+                ...(moment ? [moment] : []),
+                ...SUGGESTIONS,
+              ].slice(0, 6).map((s, i) => (
                 <button key={s.text} style={{ animationDelay: `${i * 80}ms` }} onClick={() => send(s.text)}>
                   <img src={photo(s.food, 420)} alt="" />
                   <span><b>{s.title}</b><small>{s.text}</small></span>
@@ -244,15 +270,29 @@ export function Chat({ onActivity }: { onActivity: () => void }) {
           <div className="ticket">
             <header><b>{preview.restaurantName}</b><span><Icon name="clock" size={14} /> {preview.etaMinutes} min</span></header>
             {preview.items.map((it) => (
-              <div className="row" key={it.name}><img src={photo(foodFor(it.name), 80)} alt="" /><span>{it.qty}× {it.name}</span><b>₹{it.qty * it.unitPrice}</b></div>
+              <div className="row" key={`${it.name}-${it.guest ?? ""}`}><img src={photo(foodFor(it.name), 80)} alt="" /><span>{it.qty}× {it.name}{it.guest ? <small> for {it.guest}</small> : null}</span><b>₹{it.qty * it.unitPrice}</b></div>
             ))}
             <div className="row sum"><span>Total</span><span>₹{preview.total}</span></div>
             <small>Deliver to {preview.deliveryAddress}</small>
+            <ul className="checks-row" aria-label="Checked by the server">
+              <li><Icon name="shield" size={13} /> Diet and allergies checked</li>
+              <li><Icon name="check" size={13} /> Restaurant open</li>
+              {user && preview.total > user.defaultBudget
+                ? <li className="over">₹{preview.total - user.defaultBudget} over your budget</li>
+                : <li><Icon name="check" size={13} /> Within budget</li>}
+              <li><Icon name="check" size={13} /> No extra fees</li>
+            </ul>
             {preview.needsHighValueConfirm && <div className="warn">High-value order: please double-check.</div>}
             <div className="actions">
               <button className="btn" onClick={() => send("Yes, place this order")}>Yes, place it</button>
               <button className="btn ghost" onClick={() => setInput("Change ")}>Change something</button>
             </div>
+          </div>
+        )}
+        {order && LIVE[order.status] && messages.length > 0 && (
+          <div className="livecard" role="status" key={order.status}>
+            <span><Icon name={LIVE[order.status]![0]} size={18} /></span>
+            <div><b>{LIVE[order.status]![1]}</b><small>{order.restaurantName} · ₹{order.total}</small></div>
           </div>
         )}
       </div>

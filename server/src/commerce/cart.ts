@@ -13,6 +13,10 @@ export interface CartItemView {
   lineTotal: number;
   vegType: string;
   spiceLevel: number;
+  /** group orders: the friend this line is for; "" means the account owner */
+  guest: string;
+  guestDiet: string | null;
+  guestAllergens: string[];
 }
 
 export interface CartView {
@@ -27,7 +31,7 @@ export interface CartView {
 }
 
 /** A preview is only valid for the cart it showed: any edit voids it. */
-async function voidConfirmations(userId: string): Promise<void> {
+export async function voidConfirmations(userId: string): Promise<void> {
   await prisma.orderConfirmation.updateMany({ where: { userId, used: false }, data: { used: true } });
 }
 
@@ -61,6 +65,9 @@ export async function getCartView(userId: string): Promise<CartView> {
     lineTotal: it.dish.price * it.qty,
     vegType: it.dish.vegType,
     spiceLevel: it.dish.spiceLevel,
+    guest: it.guest,
+    guestDiet: it.guestDiet,
+    guestAllergens: it.guestAllergens,
   }));
   const total = items.reduce((s, i) => s + i.lineTotal, 0);
   const itemCount = items.reduce((s, i) => s + i.qty, 0);
@@ -129,13 +136,16 @@ export async function addToCart(
     );
   }
 
+  const already = cart.items.find((i) => i.dishId === dishId && i.guest === "")?.qty ?? 0;
+  if (already + qty > 50) throw new HttpError(400, "A cart can hold at most 50 of one dish");
+
   await voidConfirmations(userId);
   await prisma.cart.update({
     where: { id: cart.id },
     data: { restaurantId: dish.restaurantId },
   });
 
-  const existing = cart.items.find((i) => i.dishId === dishId);
+  const existing = cart.items.find((i) => i.dishId === dishId && i.guest === "");
   if (existing) {
     await prisma.cartItem.update({
       where: { id: existing.id },
@@ -152,9 +162,12 @@ export async function setCartItemQty(
   userId: string,
   dishId: string,
   qty: number,
+  guest?: string,
 ): Promise<CartView> {
   const cart = await loadCart(userId);
-  const item = cart.items.find((i) => i.dishId === dishId);
+  // without a guest, prefer the owner's own line
+  const matches = cart.items.filter((i) => i.dishId === dishId && (guest === undefined || i.guest === guest));
+  const item = matches.find((i) => i.guest === "") ?? matches[0];
   if (!item) throw new HttpError(404, `Dish ${dishId} is not in the cart`);
   if (qty > 50) throw new HttpError(400, "qty must be 50 or less");
   await voidConfirmations(userId);
@@ -175,7 +188,7 @@ export async function clearCart(userId: string): Promise<CartView> {
   const cart = await loadCart(userId);
   await voidConfirmations(userId);
   await prisma.cartItem.deleteMany({ where: { cartId: cart.id } });
-  await prisma.cart.update({ where: { id: cart.id }, data: { restaurantId: null } });
+  await prisma.cart.update({ where: { id: cart.id }, data: { restaurantId: null, shareCode: null } });
   return getCartView(userId);
 }
 

@@ -16,6 +16,7 @@ export function Login({ onAuth }: { onAuth: () => void }) {
   const [diet, setDiet] = useState("veg");
   const [city, setCity] = useState("Bengaluru");
   const [budget, setBudget] = useState(500);
+  const [address, setAddress] = useState("");
   const [allergens, setAllergens] = useState<string[]>([]);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -32,11 +33,12 @@ export function Login({ onAuth }: { onAuth: () => void }) {
       if (mode === "quick") {
         const { token } = await api.evalToken({ diet, allergens, city, budget });
         setToken(token);
+        if (address.trim()) await api.updateProfile({ addressLine: address.trim() });
       } else if (mode === "login") {
         const { token } = await api.login(email, password);
         setToken(token);
       } else {
-        const { token } = await api.signup({ email, password, diet, allergens, city, defaultBudget: budget });
+        const { token } = await api.signup({ email, password, diet, allergens, city, defaultBudget: budget, addressLine: address.trim() || undefined });
         setToken(token);
       }
       onAuth();
@@ -105,6 +107,8 @@ export function Login({ onAuth }: { onAuth: () => void }) {
                 <input id="budget" type="number" value={budget} onChange={(e) => setBudget(Number(e.target.value))} min={100} />
               </div>
             </div>
+            <label htmlFor="address">Delivery address</label>
+            <input id="address" value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Flat, street, area" maxLength={120} />
             <label>Allergens to avoid</label>
             <div className="allergen-pills">
               {ALLERGENS.map((a) => (

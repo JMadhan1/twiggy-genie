@@ -51,7 +51,7 @@ export async function runGenie(opts: {
   const system = `${buildSystemPrompt(profile)}
 
 ## Current server state (trusted)
-Cart: ${JSON.stringify(cart.items.map((i) => ({ dishId: i.dishId, name: i.name, qty: i.qty })))} (total ₹${cart.total})
+Cart: ${JSON.stringify(cart.items.map((i) => ({ dishId: i.dishId, name: i.name, qty: i.qty, ...(i.guest ? { for: i.guest } : {}) })))} (total ₹${cart.total})
 Pending confirmation id the user has been shown: ${pending ?? "none"}
 If the user's latest message agrees to that preview, call place_order with that id. Do not preview again.
 Past orders, newest first (for "my usual" or "same as last time"): ${JSON.stringify(
@@ -59,6 +59,8 @@ Past orders, newest first (for "my usual" or "same as last time"): ${JSON.string
   )}`;
   // Confirmations minted during THIS turn: the user cannot have seen them yet.
   const previewedThisTurn = new Set<string>();
+  // High-value ids already refused this turn: the second yes must come from the user.
+  const askedAgainThisTurn = new Set<string>();
   const trace: GenieResult["trace"] = [];
 
   // Wrap every core + agent-only tool for the AI SDK. Each execute emits trace
@@ -76,6 +78,9 @@ Past orders, newest first (for "my usual" or "same as last time"): ${JSON.string
           if (t.name === "place_order" && previewedThisTurn.has(String(args.confirmationId))) {
             throw new HttpError(409, "The user has not seen this preview yet. Show it and wait for their yes.");
           }
+          if (t.name === "place_order" && askedAgainThisTurn.has(String(args.confirmationId))) {
+            throw new HttpError(409, "Ask the user to confirm the amount, and wait for their reply.");
+          }
           const result = await t.handler(userId, args ?? {});
           if (t.name === "preview_order") {
             previewedThisTurn.add((result as { confirmationId: string }).confirmationId);
@@ -85,6 +90,9 @@ Past orders, newest first (for "my usual" or "same as last time"): ${JSON.string
           return result;
         } catch (e) {
           const message = e instanceof HttpError ? e.message : (e as Error).message;
+          if (t.name === "place_order" && /confirm the amount again/.test(message)) {
+            askedAgainThisTurn.add(String(args.confirmationId));
+          }
           const errResult = { ok: false, error: message };
           onEvent?.({ type: "tool-result", toolName: t.name, result: errResult, isError: true });
           trace.push({ name: t.name, args, result: errResult, isError: true });
@@ -117,6 +125,15 @@ Past orders, newest first (for "my usual" or "same as last time"): ${JSON.string
     for await (const delta of result.textStream) {
       fullText += delta;
       onEvent?.({ type: "text", delta });
+    }
+
+    // A silent turn helps nobody: say what happened and what to do next.
+    if (!fullText.trim()) {
+      const refused = [...trace].reverse().find((t) => t.isError);
+      fullText = refused
+        ? `I couldn't do that: ${(refused.result as { error: string }).error} Want me to suggest something else?`
+        : "I didn't find a safe match for that. Could you tell me another dish or cuisine you'd like?";
+      onEvent?.({ type: "text", delta: fullText });
     }
 
     const finalUsage = await result.usage;

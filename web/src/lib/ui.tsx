@@ -3,7 +3,8 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 /** Tiny, safe markdown: bold and bullet lists, rendered as React nodes (no innerHTML). */
 export function RichText({ text }: { text: string }) {
   const inline = (s: string): ReactNode[] =>
-    s.split(/(\*\*[^*]+\*\*)/g).map((p, i) =>
+    // drop single-asterisk italics, which would otherwise show as symbols
+    s.replace(/(?<!\*)\*(?!\*)([^*]+)(?<!\*)\*(?!\*)/g, "$1").split(/(\*\*[^*]+\*\*)/g).map((p, i) =>
       p.startsWith("**") && p.endsWith("**") ? <strong key={i}>{p.slice(2, -2)}</strong> : p,
     );
   return (

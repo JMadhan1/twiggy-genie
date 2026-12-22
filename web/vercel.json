@@ -1,3 +1,6 @@
 {
-  "rewrites": [{ "source": "/demo", "destination": "/index.html" }]
+  "rewrites": [
+    { "source": "/demo", "destination": "/index.html" },
+    { "source": "/group/:code", "destination": "/index.html" }
+  ]
 }

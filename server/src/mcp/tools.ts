@@ -51,6 +51,7 @@ export const tools: ToolDef[] = [
       maxSpice: z.number().min(0).max(5).optional(),
       minSpice: z.number().min(0).max(5).optional(),
       minRating: z.number().optional(),
+      vegOnly: z.boolean().optional().describe("only vegetarian dishes"),
       maxEtaMinutes: z.number().optional().describe("max delivery ETA in minutes"),
       openNow: z.boolean().optional().describe("default true; closed restaurants excluded"),
       limit: z.number().optional().describe("max results, default 10"),

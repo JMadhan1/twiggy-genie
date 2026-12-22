@@ -69,14 +69,32 @@ export const api = {
     }),
   me: () => req<{ user: PublicUser; profile: Profile }>("/api/auth/me"),
   cart: () => req<CartView>("/api/cart"),
-  setQty: (dishId: string, qty: number) =>
-    req<CartView>(`/api/cart/items/${dishId}`, { method: "PATCH", body: JSON.stringify({ qty }) }),
+  setQty: (dishId: string, qty: number, guest?: string) =>
+    req<CartView>(`/api/cart/items/${dishId}`, { method: "PATCH", body: JSON.stringify({ qty, guest }) }),
+  updateProfile: (body: Record<string, unknown>) =>
+    req<{ user: PublicUser }>("/api/auth/me", { method: "PATCH", body: JSON.stringify(body) }),
+  share: () => req<{ code: string }>("/api/group", { method: "POST" }),
+  group: (code: string, diet: string, allergens: string[]) =>
+    req<GroupView>(`/api/group/${code}?diet=${diet}&allergens=${allergens.join(",")}`),
+  groupAdd: (code: string, body: Record<string, unknown>) =>
+    req<GroupView>(`/api/group/${code}/items`, { method: "POST", body: JSON.stringify(body) }),
   track: (orderId?: string) =>
     req<OrderView>(`/api/orders/track${orderId ? `?orderId=${orderId}` : ""}`),
   orders: () => req<{ orders: OrderView[] }>("/api/orders"),
 };
 
+export interface GroupView {
+  restaurantName: string;
+  host: string;
+  hidden: number;
+  dishes: { id: string; name: string; price: number; vegType: string; spiceLevel: number }[];
+  items: { name: string; qty: number; guest: string; lineTotal: number }[];
+}
+
 export interface CartItemView {
+  guest: string;
+  guestDiet: string | null;
+  guestAllergens: string[];
   dishId: string;
   name: string;
   unitPrice: number;

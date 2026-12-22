@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Login } from "./components/Login.tsx";
 import { Chat } from "./components/Chat.tsx";
 import { CartPanel } from "./components/CartPanel.tsx";
+import { Profile } from "./components/Profile.tsx";
 import { Icon, Logo } from "./lib/art.tsx";
 import {
   api,
@@ -20,9 +21,10 @@ export function App() {
   const [order, setOrder] = useState<OrderView | null>(null);
 
   const [cartOpen, setCartOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
 
-  const changeQty = async (dishId: string, qty: number) => {
-    try { setCart(await api.setQty(dishId, qty)); } catch (e) { console.error(e); }
+  const changeQty = async (dishId: string, qty: number, guest: string) => {
+    try { setCart(await api.setQty(dishId, qty, guest)); } catch (e) { console.error(e); }
   };
 
   const refreshCart = useCallback(async () => {
@@ -70,6 +72,7 @@ export function App() {
         <div className="profile-chip">
           {user && (
             <>
+              <button className="link" onClick={() => setEditing(true)}>Profile</button>
               <span className="tag">{user.city}</span>
               <span className="tag diet">{user.diet}</span>
               {user.allergens.map((a) => <span className="tag allergen" key={a}>no {a}</span>)}
@@ -83,9 +86,12 @@ export function App() {
           </button>
         </div>
       </div>
+      {editing && user && (
+        <Profile user={user} onClose={() => setEditing(false)} onSaved={(u) => { setUser(u); setEditing(false); refreshCart(); }} />
+      )}
       <div className="main">
-        <Chat onActivity={() => { refreshCart(); refreshOrder(); }} />
-        <CartPanel cart={cart} order={order} open={cartOpen} onClose={() => setCartOpen(false)} onQty={changeQty} />
+        <Chat key={user?.id ?? "new"} user={user} order={order} onActivity={() => { refreshCart(); refreshOrder(); }} />
+        <CartPanel cart={cart} order={order} open={cartOpen} onClose={() => setCartOpen(false)} onQty={changeQty} owner={user} />
       </div>
     </div>
   );

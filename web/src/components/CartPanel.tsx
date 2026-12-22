@@ -1,4 +1,5 @@
-import type { CartView, OrderView } from "../lib/api.ts";
+import { useState } from "react";
+import { api, type CartView, type OrderView } from "../lib/api.ts";
 import { CountUp } from "../lib/ui.tsx";
 import { Icon, foodFor, photo } from "../lib/art.tsx";
 
@@ -15,10 +16,25 @@ interface Props {
   order: OrderView | null;
   open: boolean;
   onClose: () => void;
-  onQty: (dishId: string, qty: number) => void;
+  onQty: (dishId: string, qty: number, guest: string) => void;
+  owner: { diet: string; allergens: string[] } | null;
 }
 
-export function CartPanel({ cart, order, open, onClose, onQty }: Props) {
+const rules = (diet: string, allergens: string[]) =>
+  [diet === "nonveg" ? "any diet" : diet, ...allergens.map((a) => `no ${a.replace("_", " ")}`)].join(", ");
+
+export function CartPanel({ cart, order, open, onClose, onQty, owner }: Props) {
+  const [link, setLink] = useState("");
+  const [copied, setCopied] = useState(false);
+  const eaters = [...new Set(cart?.items.map((i) => i.guest) ?? [])].sort();
+  const grouped = eaters.some(Boolean);
+
+  async function invite() {
+    const { code } = await api.share();
+    const url = `${location.origin}/group/${code}`;
+    setLink(url);
+    try { await navigator.clipboard.writeText(url); setCopied(true); } catch { setCopied(false); }
+  }
   const stage = order ? FLOW.findIndex((s) => s.id === order.status) : -1;
   return (
     <aside className={`cart-col ${open ? "open" : ""}`}>
@@ -33,18 +49,41 @@ export function CartPanel({ cart, order, open, onClose, onQty }: Props) {
         ) : (
           <>
             <div className="cart-rest">from <b>{cart.restaurantName}</b></div>
-            {cart.items.map((it) => (
-              <div className="cart-item" key={it.dishId}>
-                <img src={photo(foodFor(it.name), 120)} alt="" />
-                <div className="name">{it.name}<small><span className={`veg ${it.vegType}`} title={it.vegType} /> ₹{it.unitPrice}</small></div>
-                <div className="stepper">
-                  <button onClick={() => onQty(it.dishId, it.qty - 1)} aria-label={`Fewer ${it.name}`}>−</button>
-                  <b key={it.qty}>{it.qty}</b>
-                  <button onClick={() => onQty(it.dishId, it.qty + 1)} aria-label={`More ${it.name}`}>+</button>
-                </div>
-                <span className="price">₹{it.lineTotal}</span>
-              </div>
-            ))}
+            {eaters.map((who) => {
+              const lines = cart.items.filter((i) => i.guest === who);
+              const diet = who ? lines[0]!.guestDiet ?? "veg" : owner?.diet ?? "veg";
+              const allergens = who ? lines[0]!.guestAllergens : owner?.allergens ?? [];
+              return (
+                <section className="eater" key={who || "me"}>
+                  {grouped && (
+                    <header>
+                      <span className="avatar">{(who || "You")[0]}</span>
+                      <div><b>{who || "You"}</b><small><Icon name="shield" size={12} /> checked: {rules(diet, allergens)}</small></div>
+                      <b>₹{lines.reduce((s, i) => s + i.lineTotal, 0)}</b>
+                    </header>
+                  )}
+                  {lines.map((it) => (
+                    <div className="cart-item" key={it.dishId}>
+                      <img src={photo(foodFor(it.name), 120)} alt="" />
+                      <div className="name">{it.name}<small><span className={`veg ${it.vegType}`} title={it.vegType} /> ₹{it.unitPrice}</small></div>
+                      <div className="stepper">
+                        <button onClick={() => onQty(it.dishId, it.qty - 1, it.guest)} aria-label={`Fewer ${it.name}`}>−</button>
+                        <b key={it.qty}>{it.qty}</b>
+                        <button onClick={() => onQty(it.dishId, it.qty + 1, it.guest)} aria-label={`More ${it.name}`}>+</button>
+                      </div>
+                      <span className="price">₹{it.lineTotal}</span>
+                    </div>
+                  ))}
+                </section>
+              );
+            })}
+            <button className="btn ghost invite" onClick={invite}><Icon name="plus" size={16} /> Order with friends</button>
+            {link && (
+              <p className="share" role="status">
+                {copied ? "Link copied. " : "Share this link: "}
+                <a href={link} target="_blank" rel="noreferrer">{link}</a>
+              </p>
+            )}
           </>
         )}
 

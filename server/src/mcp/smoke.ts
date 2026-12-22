@@ -54,6 +54,10 @@ async function main() {
   ];
   check(`tools/list returns all 8 tools (${names.length})`, expected.every((n) => names.includes(n)), names.join(","));
 
+  check("every tool declares an output schema", tools.every((t) => !!t.outputSchema));
+  const card = await client.readResource({ uri: "ui://twiggy/order-card.html" });
+  check("in-chat order card resource is served", card.contents[0]?.mimeType === "text/html;profile=mcp-app");
+
   // 4. search
   const search = parse(await client.callTool({
     name: "search_restaurants",
@@ -101,6 +105,35 @@ async function main() {
   // 12. track_order
   const track = parse(await client.callTool({ name: "track_order", arguments: { orderId } }) as never);
   check("track_order returns a status", typeof track.json.status === "string");
+
+  // 13. GUARDRAIL: over ₹2000 the first place_order is refused so the user is asked again
+  const big = [...(menu.json.dishes as { id: string; price: number }[])].sort((a, b) => b.price - a.price)[0]!;
+  await client.callTool({ name: "add_to_cart", arguments: { dishId: big.id, qty: Math.ceil(2100 / big.price) } });
+  const bigPreview = parse(await client.callTool({ name: "preview_order", arguments: {} }) as never);
+  const bigId = bigPreview.json.confirmationId as string;
+  const first = parse(await client.callTool({ name: "place_order", arguments: { confirmationId: bigId } }) as never);
+  check("high-value order is refused the first time", first.isError && /confirm the amount/.test(first.text), first.text);
+  const second = parse(await client.callTool({ name: "place_order", arguments: { confirmationId: bigId } }) as never);
+  check("high-value order places after the second confirmation", second.json.status === "PLACED", second.text);
+
+  // 14. group order: each friend's own allergies are enforced
+  await client.callTool({ name: "add_to_cart", arguments: { dishId, qty: 1 } });
+  const json = { "Content-Type": "application/json" };
+  const share = await fetch(`${BASE}/api/group`, { method: "POST", headers: { ...json, Authorization: `Bearer ${token}` } });
+  const { code } = (await share.json()) as { code: string };
+  const all = parse(await client.callTool({ name: "get_menu", arguments: { restaurantId } }) as never)
+    .json.dishes as { id: string; allergens: string[] }[];
+  const risky = all.find((d) => d.allergens.length > 0);
+  if (risky) {
+    const r = await fetch(`${BASE}/api/group/${code}/items`, {
+      method: "POST", headers: json,
+      body: JSON.stringify({ name: "Asha", diet: "nonveg", allergens: risky.allergens, dishId: risky.id, qty: 1 }),
+    });
+    check("group: a friend's allergen is refused", r.status === 422, String(r.status));
+  }
+  const view = await fetch(`${BASE}/api/group/${code}?diet=veg&allergens=`);
+  const seen = await view.text();
+  check("group: page hides the owner's address and email", view.ok && !/twiggy\.local|deliveryAddress|addressLine/.test(seen));
 
   await client.close();
   console.log(`\nMCP SMOKE: ${pass} passed, ${fail} failed\n`);

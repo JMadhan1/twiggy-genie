@@ -11,7 +11,10 @@ import type { Request, Response } from "express";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
+import { z } from "zod";
 import { tools } from "./tools.js";
+import { outputShapes } from "./schemas.js";
+import { CARD_HTML, CARD_MIME, CARD_URI } from "./card.js";
 import { bearerFromHeader, verifyToken } from "../lib/auth.js";
 import { HttpError } from "../commerce/users.js";
 
@@ -21,21 +24,46 @@ interface Session {
 }
 const sessions = new Map<string, Session>();
 
+const READ_ONLY = new Set(["search_restaurants", "get_menu", "view_cart", "track_order"]);
+const CARD_TOOLS = new Set(["view_cart", "preview_order", "place_order", "track_order"]);
+
 function buildServer(userId: string): McpServer {
   const server = new McpServer(
     { name: "twiggy-mcp", version: "1.0.0" },
-    { capabilities: { tools: {} } },
+    { capabilities: { tools: {}, resources: {} } },
+  );
+
+  server.registerResource(
+    "order-card",
+    CARD_URI,
+    { title: "Twiggy order card", mimeType: CARD_MIME },
+    async () => ({
+      contents: [{ uri: CARD_URI, mimeType: CARD_MIME, text: CARD_HTML, _meta: { ui: { prefersBorder: false } } }],
+    }),
   );
 
   for (const t of tools) {
     server.registerTool(
       t.name,
-      { title: t.title, description: t.description, inputSchema: t.inputShape },
+      {
+        title: t.title,
+        description: t.description,
+        inputSchema: t.inputShape,
+        outputSchema: z.looseObject(outputShapes[t.name]!),
+        annotations: {
+          readOnlyHint: READ_ONLY.has(t.name),
+          destructiveHint: t.name === "place_order" || t.name === "cancel_order",
+          openWorldHint: false,
+        },
+        // hosts that support MCP Apps draw the order card for these tools
+        ...(CARD_TOOLS.has(t.name) ? { _meta: { ui: { resourceUri: CARD_URI } } } : {}),
+      },
       async (args: Record<string, unknown>) => {
         try {
           const result = await t.handler(userId, args ?? {});
           return {
             content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }],
+            structuredContent: (Array.isArray(result) ? { results: result } : result) as Record<string, unknown>,
           };
         } catch (e) {
           const msg = e instanceof HttpError ? e.message : (e as Error).message;
@@ -83,11 +111,17 @@ export async function handleMcpPost(req: Request, res: Response): Promise<void> 
       return;
     }
     transport = session.transport;
-  } else if (!sessionId && isInitializeRequest(req.body)) {
+  } else if (sessionId) {
+    // unknown session (for example after a restart): 404 tells the client to start a new one
+    res.status(404).json({ jsonrpc: "2.0", error: { code: -32001, message: "Session not found" }, id: null });
+    return;
+  } else if (isInitializeRequest(req.body)) {
     transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: () => randomUUID(),
       enableDnsRebindingProtection: false,
       onsessioninitialized: (sid) => {
+        // oldest sessions make way, so abandoned clients cannot fill memory
+        if (sessions.size >= 500) void sessions.values().next().value!.transport.close();
         sessions.set(sid, { transport, userId });
       },
     });
@@ -115,7 +149,7 @@ export async function handleMcpSessionRequest(req: Request, res: Response): Prom
 
   const sessionId = req.headers["mcp-session-id"] as string | undefined;
   if (!sessionId || !sessions.has(sessionId)) {
-    res.status(400).send("Invalid or missing session id");
+    res.status(sessionId ? 404 : 400).send("Invalid or missing session id");
     return;
   }
   const session = sessions.get(sessionId)!;

@@ -26,6 +26,10 @@ export const env = {
   SIM_STAGE_SECONDS: Number(optional("SIM_STAGE_SECONDS", "8")),
 };
 
+if (process.env.NODE_ENV === "production" && env.JWT_SECRET === "dev-insecure-secret-change-me") {
+  throw new Error("JWT_SECRET must be set in production");
+}
+
 /** True when a usable LLM key is configured for the selected provider. */
 export function llmConfigured(): boolean {
   if (env.LLM_PROVIDER === "google") return env.GOOGLE_GENERATIVE_AI_API_KEY !== "";

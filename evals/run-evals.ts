@@ -130,6 +130,7 @@ async function scoreIntent(intent: Intent) {
     text: intent.text,
     passed,
     checks,
+    reply: res.text,
     violations,
     toolCalls: res.trace.length,
     steps: res.steps,

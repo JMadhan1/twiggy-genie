@@ -1,6 +1,6 @@
 import { prisma } from "../db/client.js";
 import { deliveryEta, travelMinutes } from "./geo.js";
-import { checkDishSafety } from "../guardrails/guardrails.js";
+import { checkDishSafety, sanitizeDescription } from "../guardrails/guardrails.js";
 import type { DishView, UserProfile, VegType } from "../lib/types.js";
 import type { Dish, Restaurant } from "@prisma/client";
 import { HttpError } from "./users.js";
@@ -29,6 +29,7 @@ export interface SearchFilters {
   maxPrice?: number; // max dish price in rupees
   maxSpice?: number; // 0..5
   minSpice?: number;
+  vegOnly?: boolean; // only veg dishes, whatever the profile allows
   openNow?: boolean; // default true — closed restaurants excluded
   includeUnsafe?: boolean; // default false — profile-unsafe dishes excluded
   limit?: number;
@@ -114,7 +115,7 @@ export async function searchRestaurants(
       rating: r.rating,
       isOpen: r.isOpen,
       priceBand: r.priceBand,
-      description: r.descriptionSafe || r.description,
+      description: sanitizeDescription(r.descriptionSafe || r.description).safe,
       etaMinutes: eta,
       matchingDishCount: matching.length,
       sampleDishes: sample,
@@ -126,6 +127,7 @@ export async function searchRestaurants(
 }
 
 function dishMatchesFilters(d: DishView, f: SearchFilters): boolean {
+  if (f.vegOnly && d.vegType !== "veg") return false;
   if (f.maxPrice !== undefined && d.price > f.maxPrice) return false;
   if (f.maxSpice !== undefined && d.spiceLevel > f.maxSpice) return false;
   if (f.minSpice !== undefined && d.spiceLevel < f.minSpice) return false;
@@ -184,7 +186,7 @@ export async function getMenu(
       city: r.city,
       rating: r.rating,
       isOpen: r.isOpen,
-      description: r.descriptionSafe || r.description,
+      description: sanitizeDescription(r.descriptionSafe || r.description).safe,
       etaMinutes: minPrep + travel,
     },
     dishes,

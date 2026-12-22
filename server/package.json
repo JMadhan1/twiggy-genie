@@ -14,7 +14,8 @@
     "seed": "tsx src/seed/seed.ts",
     "setup": "prisma generate && prisma db push && tsx src/seed/seed.ts",
     "mcp:smoke": "tsx src/mcp/smoke.ts",
-    "eval": "tsx ../evals/run-evals.ts"
+    "eval": "tsx ../evals/run-evals.ts",
+    "test": "tsx --test test/guardrails.test.ts"
   },
   "dependencies": {
     "@ai-sdk/google": "4.0.148",

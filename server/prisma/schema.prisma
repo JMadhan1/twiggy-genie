@@ -116,6 +116,8 @@ model Cart {
   id           String  @id @default(cuid())
   userId       String  @unique
   restaurantId String?
+  // set while friends may add items through a shared link
+  shareCode    String?  @unique
   updatedAt    DateTime @updatedAt
 
   user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -128,11 +130,15 @@ model CartItem {
   cartId String
   dishId String
   qty    Int    @default(1)
+  // group orders: who this line is for ("" = the account owner) and their limits
+  guest          String   @default("")
+  guestDiet      String?
+  guestAllergens String[] @default([])
 
   cart Cart @relation(fields: [cartId], references: [id], onDelete: Cascade)
   dish Dish @relation(fields: [dishId], references: [id])
 
-  @@unique([cartId, dishId])
+  @@unique([cartId, dishId, guest])
 }
 
 // ---------------------------------------------------------------------------
@@ -148,6 +154,8 @@ model OrderConfirmation {
   totalAmount  Int
   expiresAt    DateTime
   used         Boolean  @default(false)
+  // set once the user has been asked a second time about a high-value order
+  reconfirmAsked Boolean @default(false)
   createdAt    DateTime @default(now())
 
   user  User   @relation(fields: [userId], references: [id], onDelete: Cascade)
