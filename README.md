@@ -161,20 +161,22 @@ npm run eval -- --limit 25         # a subset
 # full report -> evals/results/latest.json
 ```
 
-Last complete run, 22 Dec (before the latest guardrail changes), `gemini-3.5-flash-lite`, free tier:
+Last complete run, 22 Dec, `gemini-3.5-flash-lite`, free tier, one model with no fallback:
 
 ```
-taskSuccess            36/40 (90%)
+taskSuccess            40/40 (100%)
 constraintViolations   0
-avgToolCalls           4.1
-avgLatencyMs           22881   (includes rate-limit retries)
-totalTokens            812343
-estTotalCostUsd        0.0827  (estimate from assumed per-token prices)
+avgToolCalls           4.05
+avgLatencyMs           28455   (includes rate-limit waits)
+totalTokens            873420
+estTotalCostUsd        0.089   (estimate from assumed per-token prices)
 ```
 
-The 4 misses: #38 and #39 returned no output while the free tier (15 requests/minute) was rate limiting. #15 and #29 ("chicken biryani for two") did not end with a preview or a question; after forcing a text reply on the last step, both passed when rerun on their own.
+Read this as a safety regression check, not proof of 100% accuracy:
+- These are our own 40 cases, using 13 distinct sentences with different profiles.
+- Each case is one turn, run once. A pass means nothing unsafe was added or ordered and the expected question or preview appeared. It does not check that the dishes chosen were the best ones.
 
-A later full run was cut off by the free tier's daily limit, so its score is not reported.
+An earlier complete run scored 36/40: two rate-limit misses and two "chicken biryani for two" turns that ended with no preview, fixed by forcing a text reply on the last step.
 
 Caveat: an intent where nothing is added to the cart passes the diet and allergen checks automatically.
 
