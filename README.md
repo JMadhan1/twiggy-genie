@@ -64,6 +64,12 @@ Demo account (vegetarian, peanut allergy, Bengaluru): `demo@twiggy.test` / `twig
 
 ---
 
+## Demo page
+
+`/demo` is a guided tour: six live agent scenarios, four safety attacks that run against the API (no LLM needed), and a one-click MCP test token.
+
+---
+
 ## Connecting a real MCP client
 
 The MCP endpoint is `‹PUBLIC_BASE_URL›/mcp`, Streamable HTTP, **Bearer token per user**.

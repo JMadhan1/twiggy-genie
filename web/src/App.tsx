@@ -80,6 +80,7 @@ export function App() {
             </>
           )}
           <button className="btn ghost cart-toggle" onClick={() => setCartOpen(true)}>🛒 {cart?.itemCount ?? 0}</button>
+          <a className="link demo-link" href="/demo">Demo</a>
           <button className="link" onClick={() => { clearToken(); setAuthed(false); setUser(null); setCart(null); setOrder(null); }}>
             Log out
           </button>

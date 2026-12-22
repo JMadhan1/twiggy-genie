@@ -75,6 +75,16 @@ export function Chat({ onActivity }: { onActivity: () => void }) {
     return () => clearTimeout(t);
   }, [party]);
 
+  // A scenario picked on /demo is sent once, on arrival.
+  const sentDemo = useRef(false);
+  useEffect(() => {
+    const prompt = sessionStorage.getItem("demo_prompt");
+    if (!prompt || sentDemo.current) return;
+    sentDemo.current = true;
+    sessionStorage.removeItem("demo_prompt");
+    send(prompt);
+  }, []);
+
   function listen() {
     if (!Recognition || listening) return;
     const rec = new Recognition();
@@ -124,7 +134,7 @@ export function Chat({ onActivity }: { onActivity: () => void }) {
           if (e.toolName === "place_order" && !e.isError) setParty(Date.now());
           onActivity();
         } else if (e.type === "error") {
-          patchLast((m) => ({ ...m, content: `${m.content}\n⚠️ Genie hit a problem. Please try again.` }));
+          patchLast((m) => ({ ...m, content: `${m.content}\n⚠️ ${e.message.startsWith("Genie is busy") ? e.message : "Genie hit a problem. Please try again."}` }));
           console.error(e.message);
         }
       });

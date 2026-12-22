@@ -38,10 +38,12 @@ genieRouter.post("/chat", requireAuth, async (req: Request, res: Response) => {
     await runGenie({
       userId: req.userId!,
       messages,
-      onEvent: (e) => send(e),
+      onEvent: (e) => { if (e.type !== "error") send(e); },
     });
   } catch (e) {
-    send({ type: "error", message: e instanceof Error ? e.message : "agent error" });
+    const raw = e instanceof Error ? e.message : "agent error";
+    const busy = /quota|rate.?limit|429/i.test(raw);
+    send({ type: "error", message: busy ? "Genie is busy right now. Please try again in a minute." : raw });
   } finally {
     res.write("event: end\ndata: {}\n\n");
     res.end();
