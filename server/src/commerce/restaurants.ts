@@ -1,0 +1,193 @@
+import { prisma } from "../db/client.js";
+import { deliveryEta, travelMinutes } from "./geo.js";
+import { checkDishSafety } from "../guardrails/guardrails.js";
+import type { DishView, UserProfile, VegType } from "../lib/types.js";
+import type { Dish, Restaurant } from "@prisma/client";
+import { HttpError } from "./users.js";
+
+export function toDishView(d: Dish): DishView {
+  return {
+    id: d.id,
+    restaurantId: d.restaurantId,
+    name: d.name,
+    vegType: d.vegType as VegType,
+    jainFriendly: d.jainFriendly,
+    spiceLevel: d.spiceLevel,
+    allergens: d.allergens,
+    price: d.price,
+    prepMinutes: d.prepMinutes,
+    rating: d.rating,
+  };
+}
+
+export interface SearchFilters {
+  city?: string;
+  cuisine?: string;
+  query?: string;
+  minRating?: number;
+  maxEtaMinutes?: number;
+  maxPrice?: number; // max dish price in rupees
+  maxSpice?: number; // 0..5
+  minSpice?: number;
+  openNow?: boolean; // default true — closed restaurants excluded
+  includeUnsafe?: boolean; // default false — profile-unsafe dishes excluded
+  limit?: number;
+}
+
+export interface RestaurantResult {
+  id: string;
+  name: string;
+  cuisine: string;
+  city: string;
+  rating: number;
+  isOpen: boolean;
+  priceBand: number;
+  description: string; // sanitized — safe to show
+  etaMinutes: number;
+  matchingDishCount: number;
+  sampleDishes: DishView[];
+}
+
+/**
+ * Search restaurants in a city, keeping only those with at least one dish that
+ * matches the constraints AND is safe for the profile. ETA is computed per
+ * restaurant from its fastest matching dish + travel time to the user.
+ */
+export async function searchRestaurants(
+  profile: UserProfile,
+  filters: SearchFilters,
+): Promise<RestaurantResult[]> {
+  const city = filters.city ?? profile.city;
+  const openNow = filters.openNow ?? true;
+  const limit = Math.min(filters.limit ?? 10, 30);
+
+  const where: Record<string, unknown> = { city };
+  if (filters.cuisine) where.cuisine = { equals: filters.cuisine, mode: "insensitive" };
+  if (filters.minRating) where.rating = { gte: filters.minRating };
+  if (openNow) where.isOpen = true;
+  if (filters.query) {
+    where.OR = [
+      { name: { contains: filters.query, mode: "insensitive" } },
+      { cuisine: { contains: filters.query, mode: "insensitive" } },
+    ];
+  }
+
+  const restaurants = await prisma.restaurant.findMany({
+    where,
+    include: { dishes: true },
+    orderBy: { rating: "desc" },
+  });
+
+  const results: RestaurantResult[] = [];
+  for (const r of restaurants) {
+    const matching = r.dishes
+      .map(toDishView)
+      .filter((d) => dishMatchesFilters(d, filters))
+      .filter((d) => (filters.includeUnsafe ? true : checkDishSafety(d, profile).safe));
+
+    if (matching.length === 0) continue;
+
+    // fastest matching dish drives the restaurant ETA
+    const fastest = matching.reduce((a, b) => (a.prepMinutes <= b.prepMinutes ? a : b));
+    const eta = deliveryEta(fastest.prepMinutes, profile.lat, profile.lng, r.lat, r.lng);
+    if (filters.maxEtaMinutes && eta > filters.maxEtaMinutes) continue;
+
+    const sample = [...matching]
+      .sort((a, b) => b.rating - a.rating || a.price - b.price)
+      .slice(0, 4);
+
+    results.push({
+      id: r.id,
+      name: r.name,
+      cuisine: r.cuisine,
+      city: r.city,
+      rating: r.rating,
+      isOpen: r.isOpen,
+      priceBand: r.priceBand,
+      description: r.descriptionSafe || r.description,
+      etaMinutes: eta,
+      matchingDishCount: matching.length,
+      sampleDishes: sample,
+    });
+  }
+
+  results.sort((a, b) => a.etaMinutes - b.etaMinutes || b.rating - a.rating);
+  return results.slice(0, limit);
+}
+
+function dishMatchesFilters(d: DishView, f: SearchFilters): boolean {
+  if (f.maxPrice !== undefined && d.price > f.maxPrice) return false;
+  if (f.maxSpice !== undefined && d.spiceLevel > f.maxSpice) return false;
+  if (f.minSpice !== undefined && d.spiceLevel < f.minSpice) return false;
+  if (f.query) {
+    const q = f.query.toLowerCase();
+    // query already matched at restaurant level; keep dishes loosely relevant
+    // but don't over-filter (a cuisine query shouldn't drop all dishes).
+    void q;
+  }
+  return true;
+}
+
+export interface MenuDish extends DishView {
+  safe: boolean;
+  conflicts: string[];
+}
+
+export interface MenuResult {
+  restaurant: {
+    id: string;
+    name: string;
+    cuisine: string;
+    city: string;
+    rating: number;
+    isOpen: boolean;
+    description: string;
+    etaMinutes: number;
+  };
+  dishes: MenuDish[];
+}
+
+/** Full menu for a restaurant, each dish annotated with profile safety. */
+export async function getMenu(
+  restaurantId: string,
+  profile: UserProfile,
+  opts: { safeOnly?: boolean } = {},
+): Promise<MenuResult> {
+  const r = await prisma.restaurant.findUnique({
+    where: { id: restaurantId },
+    include: { dishes: { orderBy: { rating: "desc" } } },
+  });
+  if (!r) throw new HttpError(404, `Restaurant ${restaurantId} not found`);
+
+  const travel = travelMinutes(profile.lat, profile.lng, r.lat, r.lng);
+  let dishes: MenuDish[] = r.dishes.map((d) => {
+    const view = toDishView(d);
+    const safety = checkDishSafety(view, profile);
+    return { ...view, safe: safety.safe, conflicts: safety.reasons };
+  });
+  if (opts.safeOnly) dishes = dishes.filter((d) => d.safe);
+
+  const minPrep = r.dishes.length
+    ? Math.min(...r.dishes.map((d) => d.prepMinutes))
+    : 15;
+
+  return {
+    restaurant: {
+      id: r.id,
+      name: r.name,
+      cuisine: r.cuisine,
+      city: r.city,
+      rating: r.rating,
+      isOpen: r.isOpen,
+      description: r.descriptionSafe || r.description,
+      etaMinutes: minPrep + travel,
+    },
+    dishes,
+  };
+}
+
+export async function getRestaurant(id: string): Promise<Restaurant> {
+  const r = await prisma.restaurant.findUnique({ where: { id } });
+  if (!r) throw new HttpError(404, `Restaurant ${id} not found`);
+  return r;
+}

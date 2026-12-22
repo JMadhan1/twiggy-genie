@@ -1,0 +1,76 @@
+import { Router } from "express";
+import { z } from "zod";
+import { signup, login, getUser, updateProfile, toProfile } from "../commerce/users.js";
+import { requireAuth } from "./middleware.js";
+
+export const authRouter = Router();
+
+const signupSchema = z.object({
+  email: z.string().email(),
+  password: z.string().min(6),
+  name: z.string().optional(),
+  city: z.string().optional(),
+  diet: z.enum(["veg", "egg", "eggetarian", "nonveg", "jain"]).optional(),
+  allergens: z.array(z.string()).optional(),
+  addressLine: z.string().optional(),
+  defaultBudget: z.number().int().positive().optional(),
+});
+
+authRouter.post("/signup", async (req, res) => {
+  const input = signupSchema.parse(req.body);
+  const { token, user } = await signup(input);
+  res.status(201).json({ token, user: publicUser(user) });
+});
+
+const loginSchema = z.object({
+  email: z.string().email(),
+  password: z.string(),
+});
+
+authRouter.post("/login", async (req, res) => {
+  const { email, password } = loginSchema.parse(req.body);
+  const { token, user } = await login(email, password);
+  res.json({ token, user: publicUser(user) });
+});
+
+authRouter.get("/me", requireAuth, async (req, res) => {
+  const user = await getUser(req.userId!);
+  res.json({ user: publicUser(user), profile: toProfile(user) });
+});
+
+const profileSchema = z.object({
+  name: z.string().optional(),
+  city: z.string().optional(),
+  diet: z.enum(["veg", "egg", "eggetarian", "nonveg", "jain"]).optional(),
+  allergens: z.array(z.string()).optional(),
+  addressLine: z.string().optional(),
+  defaultBudget: z.number().int().positive().optional(),
+});
+
+authRouter.patch("/me", requireAuth, async (req, res) => {
+  const patch = profileSchema.parse(req.body);
+  const user = await updateProfile(req.userId!, patch);
+  res.json({ user: publicUser(user), profile: toProfile(user) });
+});
+
+function publicUser(user: {
+  id: string;
+  email: string;
+  name: string;
+  city: string;
+  diet: string;
+  allergens: string[];
+  addressLine: string;
+  defaultBudget: number;
+}) {
+  return {
+    id: user.id,
+    email: user.email,
+    name: user.name,
+    city: user.city,
+    diet: user.diet,
+    allergens: user.allergens,
+    addressLine: user.addressLine,
+    defaultBudget: user.defaultBudget,
+  };
+}

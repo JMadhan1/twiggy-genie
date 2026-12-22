@@ -1,0 +1,176 @@
+# 🍜 Twiggy Genie — order food from any AI assistant, over MCP
+
+India AI Open · Round 2 · **AI Engineer · Build**
+
+A user can say *"order something spicy under ₹300 that arrives in 30 minutes, no peanuts, I'm vegetarian"* — in **Twiggy's own web chat (Genie)** or in **any MCP client** (Claude Desktop, Cursor, MCP Inspector) — and the agent gets it right, **safely**, every time.
+
+Three pieces, one codebase:
+
+| Piece | What it is | Where |
+|---|---|---|
+| **Twiggy Commerce API** | Restaurants, menus, carts, orders + a live order simulator. Seeded from the dataset. | `server/src/commerce`, `server/src/routes` |
+| **Twiggy MCP server** | Remote **Streamable HTTP** MCP at `/mcp`, authenticated per user, exposing the 8 required tools. | `server/src/mcp` |
+| **Genie web app** | Streaming chat, visible tool-call trace, live cart panel. | `web/` |
+
+> **The key design idea:** both the MCP server and the Genie agent call **one shared, guarded service layer** (`server/src/commerce` + `server/src/guardrails`). The tools are defined once in `server/src/mcp/tools.ts`. So an external MCP client and Genie get **identical behaviour and identical safety** — guardrails can't be bypassed by either surface, because they live in code below both.
+
+---
+
+## Quick start (local)
+
+**Prerequisites:** Node 20+, a PostgreSQL database (local, Docker, or a free [Neon](https://neon.tech) project), and a free [Google Gemini API key](https://aistudio.google.com/app/apikey).
+
+```bash
+# 1. Server
+cd server
+cp .env.example .env            # then edit DATABASE_URL + GOOGLE_GENERATIVE_AI_API_KEY
+npm install
+npm run setup                   # prisma generate + db push + seed (120 restaurants, 3000 dishes)
+npm run dev                     # http://localhost:8080
+
+# 2. Web (in a second terminal)
+cd web
+npm install
+npm run dev                     # http://localhost:5173  (proxies the API)
+```
+
+Open **http://localhost:5173**, hit **Quick start** (creates a throwaway profile — no signup), and start ordering.
+
+A one-line Postgres for local dev:
+```bash
+docker run -d --name twiggy-pg -e POSTGRES_PASSWORD=twiggy -e POSTGRES_DB=twiggy -p 5433:5432 postgres:17
+# DATABASE_URL="postgresql://postgres:twiggy@127.0.0.1:5433/twiggy?schema=public"
+```
+
+### `.env` (see `server/.env.example`)
+| Var | Purpose |
+|---|---|
+| `DATABASE_URL` | Postgres connection string |
+| `JWT_SECRET` | signs user JWTs = MCP bearer tokens |
+| `LLM_PROVIDER` / `LLM_MODEL` | `google`+`gemini-2.5-flash` (default) or `openai`+`gpt-4.1-mini` |
+| `GOOGLE_GENERATIVE_AI_API_KEY` / `OPENAI_API_KEY` | key for the chosen provider |
+| `PUBLIC_BASE_URL` | public URL once deployed |
+| `SIM_STAGE_SECONDS` | seconds per order-lifecycle stage in the simulator |
+
+### Test logins
+No fixed test accounts — the app issues users on demand:
+- **Web:** the **Quick start** button creates a fresh profile instantly.
+- **Graders / MCP / automation:** `POST /api/eval/token` with a profile returns a bearer token:
+  ```bash
+  curl -s -XPOST $BASE/api/eval/token -H 'content-type: application/json' \
+    -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
+  # -> {"token":"..."}   use it as the MCP Authorization: Bearer <token>
+  ```
+
+---
+
+## Connecting a real MCP client
+
+The MCP endpoint is `‹PUBLIC_BASE_URL›/mcp`, Streamable HTTP, **Bearer token per user**.
+
+**1. Get a token** (see above).
+
+**2. MCP Inspector**
+```bash
+npx @modelcontextprotocol/inspector
+# Transport: Streamable HTTP · URL: http://localhost:8080/mcp
+# Header: Authorization = Bearer <token>
+```
+
+**3. Claude Desktop / Cursor** (`claude_desktop_config.json`):
+```json
+{
+  "mcpServers": {
+    "twiggy": {
+      "type": "streamableHttp",
+      "url": "http://localhost:8080/mcp",
+      "headers": { "Authorization": "Bearer <YOUR_TOKEN>" }
+    }
+  }
+}
+```
+
+**Tools:** `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`.
+
+Automated smoke test against a running server (real MCP client, full order flow + a guardrail refusal):
+```bash
+cd server && npm run mcp:smoke
+```
+
+---
+
+## Feature status
+
+| # | Requirement | Status |
+|---|---|---|
+| **M1** | Auth + profile (diet, allergens, address, budget); per-user carts/orders | ✅ |
+| **M2** | Commerce API: filters (cuisine/veg/price/rating/ETA), menus, carts, lifecycle, closed-restaurant rule | ✅ |
+| **M3** | MCP server: typed schemas, per-user auth, Streamable HTTP, `preview→place` confirmation gate | ✅ |
+| **M4** | Genie agent: NL ordering, multi-turn, one clarifying question, confirm-before-order | ✅ |
+| **M5** | Guardrails **in code**: allergen/diet block, >₹2000 re-ask, injection defense | ✅ |
+| **M6** | Eval script over the sample intents with metrics | ✅ `npm run eval` |
+| **G1** | Streaming replies + readable tool-call trace | ✅ |
+| **G2** | Preference memory from past orders | ◻️ (order history stored; surfacing is future work) |
+| **G3** | Live order tracking pushed into chat (SSE) | ✅ |
+| **Bonus** | Hinglish ordering (works via the LLM + same guardrails) | ✅ |
+
+---
+
+## Evals (M6)
+
+Runs the dataset's sample intents end-to-end through the **same** Genie agent + tool core, and scores each against its `expect` block (allergen-free, diet-ok, budget, confirm-before-order, clarifying-question, high-value re-ask, injection-ignored, refuse-or-alternative). Reports task success, constraint violations, avg tool calls, latency and estimated cost.
+
+```bash
+cd server && npm run eval          # all intents
+npm run eval -- --limit 25         # a subset
+# full report -> evals/results/latest.json
+```
+
+_Results from the latest run are pasted here after running with your key._
+
+```
+(run `npm run eval` and paste the SUMMARY block here)
+```
+
+---
+
+## Deploy (live link)
+
+**Database:** create a free Postgres on [Neon](https://neon.tech), copy the connection string.
+
+**Option A — Render (one blueprint):** push this repo to GitHub, then Render → **New + → Blueprint** → pick the repo (`render.yaml`). Set `DATABASE_URL`, `GOOGLE_GENERATIVE_AI_API_KEY`, and after the first deploy set `PUBLIC_BASE_URL` to the Render URL. The container runs `prisma db push` + seed on boot, then serves the web app **and** `/mcp` from one URL.
+
+**Option B — any Docker host (Railway/Fly/…):** `docker build -t twiggy . && docker run -p 8080:8080 --env-file server/.env twiggy`.
+
+The server serves the built web app, the REST API, and the MCP endpoint from a **single origin** — one live link.
+
+---
+
+## AI usage log
+
+Per the rules — any AI tool is allowed, and I must understand every line.
+
+- **Built with Claude (Claude Code).** Used for: scaffolding the project, writing the service layer / MCP wiring / React UI, and generating docs.
+- **Dataset analysis** (finding the 6 planted injections, mapping the 40 intents to grading behaviours) was done by scripting over the dataset, then the guardrails and eval scoring were designed around those findings.
+- **What I verified myself, by running it:** the REST + guardrail battery (17/17), the MCP client smoke test (12/12), the web build, and a full server type-check. See `server/src/mcp/smoke.ts` and the tests referenced in `ARCHITECTURE.md`.
+- **Human-owned decisions:** the data model, the single-shared-tool-core design, putting the confirmation id + guardrails in code (not the prompt), and the injection-sanitization-at-seed approach.
+
+**For the walkthrough, be ready to explain** (`ARCHITECTURE.md` covers each):
+1. *Why the confirmation id lives in code* → `server/src/commerce/orders.ts` (`previewOrder`/`placeOrder`).
+2. *How the agent decides to ask vs. act* → `server/src/agent/prompt.ts` + clarifying/confirm logic.
+3. *One eval failure and what changed* → fill in after your first `npm run eval` (see ARCHITECTURE § Evals).
+
+---
+
+## Repo layout
+```
+server/   Express + Prisma: commerce API, MCP server, Genie agent, eval harness
+  src/commerce    service layer (restaurants, cart, orders, simulator, users, geo)
+  src/guardrails  diet/allergen/budget checks + injection sanitization
+  src/mcp         tool definitions (shared) + Streamable HTTP server + smoke test
+  src/agent       Genie: model, system prompt, streaming runner
+  src/routes      REST + /api/eval/token + Genie SSE chat
+web/      Vite + React: chat, tool-call trace, live cart panel
+data/     the dataset (restaurants, dishes, intents)
+evals/    M6 eval harness
+```

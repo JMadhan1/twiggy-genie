@@ -1,0 +1,30 @@
+# deps
+node_modules/
+**/node_modules/
+
+# env / secrets
+.env
+.env.*
+!.env.example
+*.pem
+
+# build output
+dist/
+build/
+web/dist/
+server/dist/
+
+# prisma
+server/prisma/*.db
+server/prisma/migrations/dev.db*
+
+# logs
+*.log
+npm-debug.log*
+
+# misc
+.DS_Store
+.vscode/
+coverage/
+evals/results/*.json
+!evals/results/.gitkeep

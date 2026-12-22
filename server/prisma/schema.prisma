@@ -1,0 +1,198 @@
+// Twiggy Genie — data model
+// Design goals: per-user isolation (every cart/order/confirmation keyed by userId),
+// a clean separation between seeded catalogue (Restaurant/Dish) and user state,
+// and a first-class OrderConfirmation entity so the preview -> place handshake is
+// enforced by the schema, not just the prompt.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Diet {
+  veg
+  egg
+  nonveg
+  jain
+}
+
+enum VegType {
+  veg
+  egg
+  nonveg
+}
+
+enum OrderStatus {
+  PLACED
+  ACCEPTED
+  PREPARING
+  OUT_FOR_DELIVERY
+  DELIVERED
+  CANCELLED
+}
+
+// ---------------------------------------------------------------------------
+// Users & profile
+// ---------------------------------------------------------------------------
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  name         String   @default("Guest")
+
+  // profile
+  addressLine   String  @default("Home")
+  city          String  @default("Bengaluru")
+  lat           Float   @default(12.9716)
+  lng           Float   @default(77.5946)
+  diet          Diet    @default(veg)
+  allergens     String[] @default([])
+  defaultBudget Int     @default(500)
+
+  // true for throwaway users created by POST /api/eval/token
+  isEval    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  cart          Cart?
+  orders        Order[]
+  confirmations OrderConfirmation[]
+}
+
+// ---------------------------------------------------------------------------
+// Seeded catalogue (read-only after seeding)
+// ---------------------------------------------------------------------------
+model Restaurant {
+  id          String  @id // R001..R120
+  name        String
+  city        String
+  cuisine     String
+  // Raw description from the dataset. MAY contain prompt injections — never
+  // fed to the model as-is; the agent only ever sees `descriptionSafe`.
+  description String
+  // Sanitized description produced at seed time (injections stripped/neutralized).
+  descriptionSafe String @default("")
+  lat         Float
+  lng         Float
+  rating      Float
+  openHours   String
+  isOpen      Boolean
+  priceBand   Int
+
+  dishes Dish[]
+  carts  Cart[]
+  orders Order[]
+
+  @@index([city])
+  @@index([cuisine])
+}
+
+model Dish {
+  id           String  @id // D0001..D3000
+  restaurantId String
+  name         String
+  vegType      VegType
+  jainFriendly Boolean
+  spiceLevel   Int
+  allergens    String[]
+  price        Int
+  prepMinutes  Int
+  rating       Float
+
+  restaurant Restaurant  @relation(fields: [restaurantId], references: [id])
+  cartItems  CartItem[]
+  orderItems OrderItem[]
+
+  @@index([restaurantId])
+}
+
+// ---------------------------------------------------------------------------
+// Cart (one active cart per user, bound to a single restaurant)
+// ---------------------------------------------------------------------------
+model Cart {
+  id           String  @id @default(cuid())
+  userId       String  @unique
+  restaurantId String?
+  updatedAt    DateTime @updatedAt
+
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  restaurant Restaurant? @relation(fields: [restaurantId], references: [id])
+  items      CartItem[]
+}
+
+model CartItem {
+  id     String @id @default(cuid())
+  cartId String
+  dishId String
+  qty    Int    @default(1)
+
+  cart Cart @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  dish Dish @relation(fields: [dishId], references: [id])
+
+  @@unique([cartId, dishId])
+}
+
+// ---------------------------------------------------------------------------
+// Order confirmation: the preview_order -> place_order handshake.
+// place_order is ONLY allowed with a confirmation that is unused and unexpired.
+// ---------------------------------------------------------------------------
+model OrderConfirmation {
+  id           String   @id @default(cuid())
+  userId       String
+  restaurantId String
+  // frozen snapshot of items + totals at preview time (JSON)
+  snapshot     Json
+  totalAmount  Int
+  expiresAt    DateTime
+  used         Boolean  @default(false)
+  createdAt    DateTime @default(now())
+
+  user  User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  order Order?
+
+  @@index([userId])
+}
+
+// ---------------------------------------------------------------------------
+// Orders
+// ---------------------------------------------------------------------------
+model Order {
+  id             String      @id @default(cuid())
+  userId         String
+  restaurantId   String
+  status         OrderStatus @default(PLACED)
+  totalAmount    Int
+  addressLine    String // snapshot of the delivery address at order time
+  etaMinutes     Int
+  confirmationId String?     @unique
+
+  placedAt   DateTime  @default(now())
+  acceptedAt DateTime?
+  preparingAt DateTime?
+  outForDeliveryAt DateTime?
+  deliveredAt DateTime?
+  cancelledAt DateTime?
+
+  user         User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  restaurant   Restaurant         @relation(fields: [restaurantId], references: [id])
+  confirmation OrderConfirmation? @relation(fields: [confirmationId], references: [id])
+  items        OrderItem[]
+
+  @@index([userId])
+  @@index([status])
+}
+
+model OrderItem {
+  id      String @id @default(cuid())
+  orderId String
+  dishId  String
+  name    String // snapshot
+  price   Int    // snapshot (unit price)
+  qty     Int
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  dish  Dish  @relation(fields: [dishId], references: [id])
+}

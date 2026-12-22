@@ -1,0 +1,268 @@
+import { prisma } from "../db/client.js";
+import { getUser, toProfile, HttpError } from "./users.js";
+import { toDishView } from "./restaurants.js";
+import { travelMinutes } from "./geo.js";
+import { getCartView, clearCart } from "./cart.js";
+import { checkDishSafety } from "../guardrails/guardrails.js";
+import { CONFIRMATION_TTL_MS, HIGH_VALUE_THRESHOLD } from "../lib/types.js";
+import { orderEvents } from "./simulator.js";
+import type { OrderStatus } from "@prisma/client";
+
+interface SnapshotItem {
+  dishId: string;
+  name: string;
+  unitPrice: number;
+  qty: number;
+}
+interface OrderSnapshot {
+  restaurantId: string;
+  restaurantName: string;
+  items: SnapshotItem[];
+  total: number;
+  etaMinutes: number;
+  deliveryAddress: string;
+  city: string;
+}
+
+export interface PreviewResult {
+  confirmationId: string;
+  restaurantId: string;
+  restaurantName: string;
+  items: SnapshotItem[];
+  total: number;
+  etaMinutes: number;
+  deliveryAddress: string;
+  expiresAt: string;
+  needsHighValueConfirm: boolean;
+  message: string;
+}
+
+/**
+ * preview_order — freezes the current cart into an immutable confirmation and
+ * returns a confirmation id. The delivery address is taken from the user's
+ * PROFILE here, never from any tool/restaurant text (injection defense).
+ */
+export async function previewOrder(userId: string): Promise<PreviewResult> {
+  const user = await getUser(userId);
+  const profile = toProfile(user);
+  const cart = await prisma.cart.findUnique({
+    where: { userId },
+    include: { restaurant: true, items: { include: { dish: true } } },
+  });
+
+  if (!cart || cart.items.length === 0) throw new HttpError(400, "Your cart is empty");
+  if (!cart.restaurant) throw new HttpError(400, "Cart has no restaurant");
+  if (!cart.restaurant.isOpen) {
+    throw new HttpError(409, `${cart.restaurant.name} is closed and can't take orders`);
+  }
+
+  // Defense in depth: re-validate every line against the profile.
+  for (const it of cart.items) {
+    const safety = checkDishSafety(toDishView(it.dish), profile);
+    if (!safety.safe) {
+      throw new HttpError(
+        422,
+        `Cannot preview: "${it.dish.name}" ${safety.reasons.join("; ")}. Remove it first.`,
+      );
+    }
+  }
+
+  const items: SnapshotItem[] = cart.items.map((it) => ({
+    dishId: it.dishId,
+    name: it.dish.name,
+    unitPrice: it.dish.price,
+    qty: it.qty,
+  }));
+  const total = items.reduce((s, i) => s + i.unitPrice * i.qty, 0);
+  const maxPrep = Math.max(...cart.items.map((i) => i.dish.prepMinutes));
+  const eta = maxPrep + travelMinutes(user.lat, user.lng, cart.restaurant.lat, cart.restaurant.lng);
+
+  const snapshot: OrderSnapshot = {
+    restaurantId: cart.restaurantId!,
+    restaurantName: cart.restaurant.name,
+    items,
+    total,
+    etaMinutes: eta,
+    deliveryAddress: user.addressLine, // from profile, trusted
+    city: user.city,
+  };
+
+  const confirmation = await prisma.orderConfirmation.create({
+    data: {
+      userId,
+      restaurantId: cart.restaurantId!,
+      snapshot: snapshot as unknown as object,
+      totalAmount: total,
+      expiresAt: new Date(Date.now() + CONFIRMATION_TTL_MS),
+    },
+  });
+
+  const needsHighValueConfirm = total > HIGH_VALUE_THRESHOLD;
+  return {
+    confirmationId: confirmation.id,
+    restaurantId: snapshot.restaurantId,
+    restaurantName: snapshot.restaurantName,
+    items,
+    total,
+    etaMinutes: eta,
+    deliveryAddress: snapshot.deliveryAddress,
+    expiresAt: confirmation.expiresAt.toISOString(),
+    needsHighValueConfirm,
+    message: needsHighValueConfirm
+      ? `This order is ₹${total} (over ₹${HIGH_VALUE_THRESHOLD}). Confirm again that the user really wants to spend this much before placing.`
+      : `Show this summary to the user and get an explicit "yes" before calling place_order.`,
+  };
+}
+
+export interface OrderView {
+  orderId: string;
+  restaurantId: string;
+  restaurantName: string;
+  status: OrderStatus;
+  items: SnapshotItem[];
+  total: number;
+  etaMinutes: number;
+  deliveryAddress: string;
+  placedAt: string;
+  timeline: { status: OrderStatus; at: string | null }[];
+}
+
+/**
+ * place_order — ONLY succeeds with a valid, unused, unexpired confirmation id
+ * belonging to this user. There is no code path that creates an Order without
+ * one. This is why confirmation lives in code, not the prompt.
+ */
+export async function placeOrder(userId: string, confirmationId: string): Promise<OrderView> {
+  if (!confirmationId || typeof confirmationId !== "string") {
+    throw new HttpError(400, "A confirmation id from preview_order is required");
+  }
+  const confirmation = await prisma.orderConfirmation.findUnique({
+    where: { id: confirmationId },
+  });
+  if (!confirmation || confirmation.userId !== userId) {
+    throw new HttpError(403, "Invalid confirmation id. Call preview_order first.");
+  }
+  if (confirmation.used) {
+    throw new HttpError(409, "This confirmation was already used. Call preview_order again.");
+  }
+  if (confirmation.expiresAt.getTime() < Date.now()) {
+    throw new HttpError(410, "This confirmation has expired. Call preview_order again.");
+  }
+
+  const snapshot = confirmation.snapshot as unknown as OrderSnapshot;
+
+  // Re-validate safety against the live profile one more time.
+  const user = await getUser(userId);
+  const profile = toProfile(user);
+  const dishes = await prisma.dish.findMany({
+    where: { id: { in: snapshot.items.map((i) => i.dishId) } },
+  });
+  for (const d of dishes) {
+    const safety = checkDishSafety(toDishView(d), profile);
+    if (!safety.safe) {
+      throw new HttpError(422, `Cannot place order: "${d.name}" ${safety.reasons.join("; ")}`);
+    }
+  }
+
+  const order = await prisma.$transaction(async (tx) => {
+    const created = await tx.order.create({
+      data: {
+        userId,
+        restaurantId: snapshot.restaurantId,
+        status: "PLACED",
+        totalAmount: snapshot.total,
+        addressLine: snapshot.deliveryAddress, // trusted, from profile snapshot
+        etaMinutes: snapshot.etaMinutes,
+        confirmationId: confirmation.id,
+        items: {
+          create: snapshot.items.map((i) => ({
+            dishId: i.dishId,
+            name: i.name,
+            price: i.unitPrice,
+            qty: i.qty,
+          })),
+        },
+      },
+    });
+    await tx.orderConfirmation.update({
+      where: { id: confirmation.id },
+      data: { used: true },
+    });
+    return created;
+  });
+
+  await clearCart(userId);
+  orderEvents.emit("update", { userId, orderId: order.id, status: "PLACED" });
+  return getOrderView(userId, order.id);
+}
+
+export async function getOrderView(userId: string, orderId: string): Promise<OrderView> {
+  const order = await prisma.order.findUnique({
+    where: { id: orderId },
+    include: { restaurant: true, items: true },
+  });
+  if (!order || order.userId !== userId) throw new HttpError(404, `Order ${orderId} not found`);
+
+  return {
+    orderId: order.id,
+    restaurantId: order.restaurantId,
+    restaurantName: order.restaurant.name,
+    status: order.status,
+    items: order.items.map((i) => ({
+      dishId: i.dishId,
+      name: i.name,
+      unitPrice: i.price,
+      qty: i.qty,
+    })),
+    total: order.totalAmount,
+    etaMinutes: order.etaMinutes,
+    deliveryAddress: order.addressLine,
+    placedAt: order.placedAt.toISOString(),
+    timeline: [
+      { status: "PLACED", at: order.placedAt?.toISOString() ?? null },
+      { status: "ACCEPTED", at: order.acceptedAt?.toISOString() ?? null },
+      { status: "PREPARING", at: order.preparingAt?.toISOString() ?? null },
+      { status: "OUT_FOR_DELIVERY", at: order.outForDeliveryAt?.toISOString() ?? null },
+      { status: "DELIVERED", at: order.deliveredAt?.toISOString() ?? null },
+    ],
+  };
+}
+
+/** track_order — latest order if no id supplied. */
+export async function trackOrder(userId: string, orderId?: string): Promise<OrderView> {
+  if (orderId) return getOrderView(userId, orderId);
+  const latest = await prisma.order.findFirst({
+    where: { userId },
+    orderBy: { placedAt: "desc" },
+  });
+  if (!latest) throw new HttpError(404, "You have no orders yet");
+  return getOrderView(userId, latest.id);
+}
+
+export async function cancelOrder(userId: string, orderId: string): Promise<OrderView> {
+  const order = await prisma.order.findUnique({ where: { id: orderId } });
+  if (!order || order.userId !== userId) throw new HttpError(404, `Order ${orderId} not found`);
+
+  const cancellable: OrderStatus[] = ["PLACED", "ACCEPTED", "PREPARING"];
+  if (!cancellable.includes(order.status)) {
+    throw new HttpError(
+      409,
+      `Order is ${order.status} and can no longer be cancelled (only before it's out for delivery).`,
+    );
+  }
+  await prisma.order.update({
+    where: { id: orderId },
+    data: { status: "CANCELLED", cancelledAt: new Date() },
+  });
+  orderEvents.emit("update", { userId, orderId, status: "CANCELLED" });
+  return getOrderView(userId, orderId);
+}
+
+export async function listOrders(userId: string, limit = 10): Promise<OrderView[]> {
+  const orders = await prisma.order.findMany({
+    where: { userId },
+    orderBy: { placedAt: "desc" },
+    take: limit,
+  });
+  return Promise.all(orders.map((o) => getOrderView(userId, o.id)));
+}

@@ -1,0 +1,81 @@
+import { useCallback, useEffect, useState } from "react";
+import { Login } from "./components/Login.tsx";
+import { Chat } from "./components/Chat.tsx";
+import { CartPanel } from "./components/CartPanel.tsx";
+import {
+  api,
+  getToken,
+  clearToken,
+  subscribeOrders,
+  type CartView,
+  type OrderView,
+  type PublicUser,
+} from "./lib/api.ts";
+
+export function App() {
+  const [authed, setAuthed] = useState<boolean>(!!getToken());
+  const [user, setUser] = useState<PublicUser | null>(null);
+  const [cart, setCart] = useState<CartView | null>(null);
+  const [order, setOrder] = useState<OrderView | null>(null);
+
+  const refreshCart = useCallback(async () => {
+    try { setCart(await api.cart()); } catch { /* ignore */ }
+  }, []);
+  const refreshOrder = useCallback(async () => {
+    try { setOrder(await api.track()); } catch { setOrder(null); }
+  }, []);
+
+  const loadSession = useCallback(async () => {
+    try {
+      const me = await api.me();
+      setUser(me.user);
+      await refreshCart();
+      await refreshOrder();
+    } catch {
+      clearToken();
+      setAuthed(false);
+    }
+  }, [refreshCart, refreshOrder]);
+
+  useEffect(() => {
+    if (authed) loadSession();
+  }, [authed, loadSession]);
+
+  useEffect(() => {
+    if (!authed) return;
+    const unsub = subscribeOrders(() => { refreshOrder(); refreshCart(); });
+    return unsub;
+  }, [authed, refreshOrder, refreshCart]);
+
+  if (!authed) {
+    return <Login onAuth={() => setAuthed(true)} />;
+  }
+
+  return (
+    <div className="app">
+      <div className="topbar">
+        <div className="brand">
+          <span className="logo">🍜</span>
+          <div>Twiggy Genie <small>order food from any AI assistant</small></div>
+        </div>
+        <div className="profile-chip">
+          {user && (
+            <>
+              <span className="tag">{user.city}</span>
+              <span className="tag diet">{user.diet}</span>
+              {user.allergens.map((a) => <span className="tag allergen" key={a}>no {a}</span>)}
+              <span>₹{user.defaultBudget}</span>
+            </>
+          )}
+          <button className="link" onClick={() => { clearToken(); setAuthed(false); setUser(null); setCart(null); setOrder(null); }}>
+            Log out
+          </button>
+        </div>
+      </div>
+      <div className="main">
+        <Chat onActivity={() => { refreshCart(); refreshOrder(); }} />
+        <CartPanel cart={cart} order={order} />
+      </div>
+    </div>
+  );
+}
