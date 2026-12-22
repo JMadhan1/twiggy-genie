@@ -8,8 +8,8 @@ A user can say *"order something spicy under ₹300 that arrives in 30 minutes, 
 
 | | |
 |---|---|
-| Web app | https://twiggy-genie-roan.vercel.app (also served at https://accio-dh26.onrender.com) |
-| Demo tour | https://twiggy-genie-roan.vercel.app/demo |
+| Web app | https://twiggy.jmadhan.me (also served at https://accio-dh26.onrender.com) |
+| Demo tour | https://twiggy.jmadhan.me/demo |
 | MCP endpoint | https://accio-dh26.onrender.com/mcp |
 | Test token | `POST https://accio-dh26.onrender.com/api/eval/token` |
 
