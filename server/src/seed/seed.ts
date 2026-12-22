@@ -3,6 +3,23 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { prisma } from "../db/client.js";
 import { sanitizeDescription } from "../guardrails/guardrails.js";
+import { hashPassword } from "../lib/auth.js";
+
+// Public test login documented in the README (the brief asks for one).
+async function seedDemoUser() {
+  await prisma.user.upsert({
+    where: { email: "demo@twiggy.test" },
+    update: {},
+    create: {
+      email: "demo@twiggy.test",
+      passwordHash: await hashPassword("twiggy-demo-123"),
+      name: "Demo",
+      diet: "veg",
+      allergens: ["peanut"],
+      cart: { create: {} },
+    },
+  });
+}
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.resolve(__dirname, "../../../data");
@@ -44,6 +61,7 @@ async function chunked<T>(items: T[], size: number, fn: (batch: T[]) => Promise<
 }
 
 async function main() {
+  await seedDemoUser();
   // Skip if already fully seeded (keeps redeploys/restarts fast). FORCE_SEED=1 overrides.
   if (process.env.FORCE_SEED !== "1") {
     const [r, d] = await Promise.all([prisma.restaurant.count(), prisma.dish.count()]);

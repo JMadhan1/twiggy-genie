@@ -26,6 +26,11 @@ export interface CartView {
   empty: boolean;
 }
 
+/** A preview is only valid for the cart it showed: any edit voids it. */
+async function voidConfirmations(userId: string): Promise<void> {
+  await prisma.orderConfirmation.updateMany({ where: { userId, used: false }, data: { used: true } });
+}
+
 async function loadCart(userId: string) {
   let cart = await prisma.cart.findUnique({
     where: { userId },
@@ -124,6 +129,7 @@ export async function addToCart(
     );
   }
 
+  await voidConfirmations(userId);
   await prisma.cart.update({
     where: { id: cart.id },
     data: { restaurantId: dish.restaurantId },
@@ -150,6 +156,8 @@ export async function setCartItemQty(
   const cart = await loadCart(userId);
   const item = cart.items.find((i) => i.dishId === dishId);
   if (!item) throw new HttpError(404, `Dish ${dishId} is not in the cart`);
+  if (qty > 50) throw new HttpError(400, "qty must be 50 or less");
+  await voidConfirmations(userId);
   if (qty <= 0) {
     await prisma.cartItem.delete({ where: { id: item.id } });
   } else {
@@ -165,6 +173,7 @@ export async function removeFromCart(userId: string, dishId: string): Promise<Ca
 
 export async function clearCart(userId: string): Promise<CartView> {
   const cart = await loadCart(userId);
+  await voidConfirmations(userId);
   await prisma.cartItem.deleteMany({ where: { cartId: cart.id } });
   await prisma.cart.update({ where: { id: cart.id }, data: { restaurantId: null } });
   return getCartView(userId);

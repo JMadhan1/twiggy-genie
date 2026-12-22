@@ -17,7 +17,7 @@ export const env = {
   DATABASE_URL: required("DATABASE_URL"),
   JWT_SECRET: optional("JWT_SECRET", "dev-insecure-secret-change-me"),
   LLM_PROVIDER: optional("LLM_PROVIDER", "google") as "google" | "openai",
-  LLM_MODEL: optional("LLM_MODEL", "gemini-2.5-flash"),
+  LLM_MODEL: optional("LLM_MODEL", "gemini-3.5-flash-lite"),
   GOOGLE_GENERATIVE_AI_API_KEY: optional("GOOGLE_GENERATIVE_AI_API_KEY", ""),
   OPENAI_API_KEY: optional("OPENAI_API_KEY", ""),
   PORT: Number(optional("PORT", "8080")),

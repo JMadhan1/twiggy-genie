@@ -65,6 +65,8 @@ export const api = {
     }),
   me: () => req<{ user: PublicUser; profile: Profile }>("/api/auth/me"),
   cart: () => req<CartView>("/api/cart"),
+  setQty: (dishId: string, qty: number) =>
+    req<CartView>(`/api/cart/items/${dishId}`, { method: "PATCH", body: JSON.stringify({ qty }) }),
   track: (orderId?: string) =>
     req<OrderView>(`/api/orders/track${orderId ? `?orderId=${orderId}` : ""}`),
   orders: () => req<{ orders: OrderView[] }>("/api/orders"),

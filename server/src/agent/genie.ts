@@ -4,6 +4,8 @@ import { getModel } from "./model.js";
 import { buildSystemPrompt } from "./prompt.js";
 import { tools as coreTools, agentExtraTools } from "../mcp/tools.js";
 import { getUser, toProfile, HttpError } from "../commerce/users.js";
+import { getCartView } from "../commerce/cart.js";
+import { getPendingConfirmation, listOrders } from "../commerce/orders.js";
 
 export interface GenieMessage {
   role: "user" | "assistant";
@@ -39,7 +41,24 @@ export async function runGenie(opts: {
 }): Promise<GenieResult> {
   const { userId, messages, onEvent } = opts;
   const profile = toProfile(await getUser(userId));
-  const system = buildSystemPrompt(profile);
+  // Chat history is plain text, so give the model the server's current state:
+  // without it, a follow-up "yes" or "make it two" has no dish or confirmation ids.
+  const [cart, pending, past] = await Promise.all([
+    getCartView(userId),
+    getPendingConfirmation(userId),
+    listOrders(userId, 3),
+  ]);
+  const system = `${buildSystemPrompt(profile)}
+
+## Current server state (trusted)
+Cart: ${JSON.stringify(cart.items.map((i) => ({ dishId: i.dishId, name: i.name, qty: i.qty })))} (total ₹${cart.total})
+Pending confirmation id the user has been shown: ${pending ?? "none"}
+If the user's latest message agrees to that preview, call place_order with that id. Do not preview again.
+Past orders, newest first (for "my usual" or "same as last time"): ${JSON.stringify(
+    past.map((o) => ({ restaurantId: o.restaurantId, restaurant: o.restaurantName, items: o.items.map((i) => ({ dishId: i.dishId, name: i.name, qty: i.qty })) })),
+  )}`;
+  // Confirmations minted during THIS turn: the user cannot have seen them yet.
+  const previewedThisTurn = new Set<string>();
   const trace: GenieResult["trace"] = [];
 
   // Wrap every core + agent-only tool for the AI SDK. Each execute emits trace
@@ -53,7 +72,14 @@ export async function runGenie(opts: {
       execute: async (args: Record<string, unknown>) => {
         onEvent?.({ type: "tool-call", toolName: t.name, args });
         try {
+          // CODE GATE: preview and place can never happen in the same turn.
+          if (t.name === "place_order" && previewedThisTurn.has(String(args.confirmationId))) {
+            throw new HttpError(409, "The user has not seen this preview yet. Show it and wait for their yes.");
+          }
           const result = await t.handler(userId, args ?? {});
+          if (t.name === "preview_order") {
+            previewedThisTurn.add((result as { confirmationId: string }).confirmationId);
+          }
           onEvent?.({ type: "tool-result", toolName: t.name, result, isError: false });
           trace.push({ name: t.name, args, result, isError: false });
           return result;

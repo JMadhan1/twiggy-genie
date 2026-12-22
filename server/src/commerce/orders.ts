@@ -127,6 +127,15 @@ export interface OrderView {
   timeline: { status: OrderStatus; at: string | null }[];
 }
 
+/** Latest confirmation that could still be placed, if any. */
+export async function getPendingConfirmation(userId: string): Promise<string | null> {
+  const c = await prisma.orderConfirmation.findFirst({
+    where: { userId, used: false, expiresAt: { gt: new Date() } },
+    orderBy: { createdAt: "desc" },
+  });
+  return c?.id ?? null;
+}
+
 /**
  * place_order — ONLY succeeds with a valid, unused, unexpired confirmation id
  * belonging to this user. There is no code path that creates an Order without
@@ -165,6 +174,12 @@ export async function placeOrder(userId: string, confirmationId: string): Promis
   }
 
   const order = await prisma.$transaction(async (tx) => {
+    // Claim the confirmation first, so two parallel calls cannot both order.
+    const claimed = await tx.orderConfirmation.updateMany({
+      where: { id: confirmation.id, used: false },
+      data: { used: true },
+    });
+    if (claimed.count !== 1) throw new HttpError(409, "This confirmation was already used.");
     const created = await tx.order.create({
       data: {
         userId,
@@ -183,10 +198,6 @@ export async function placeOrder(userId: string, confirmationId: string): Promis
           })),
         },
       },
-    });
-    await tx.orderConfirmation.update({
-      where: { id: confirmation.id },
-      data: { used: true },
     });
     return created;
   });

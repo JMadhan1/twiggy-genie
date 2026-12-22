@@ -46,8 +46,9 @@ export function Login({ onAuth }: { onAuth: () => void }) {
   return (
     <div className="login-wrap">
       <form className="login" onSubmit={go}>
-        <h1>🍜 Twiggy Genie</h1>
-        <p className="sub">Order food in plain language — safely.</p>
+        <div className="orb small"><span>🧞</span></div>
+        <h1>Twiggy <em>Genie</em></h1>
+        <p className="sub">Say what you crave. We keep it safe.</p>
 
         {mode !== "quick" && (
           <>
@@ -89,7 +90,7 @@ export function Login({ onAuth }: { onAuth: () => void }) {
           </>
         )}
 
-        <button className="primary" disabled={busy}>
+        <button className="btn primary" disabled={busy}>
           {busy ? "…" : mode === "quick" ? "Start ordering →" : mode === "login" ? "Log in" : "Create account"}
         </button>
 

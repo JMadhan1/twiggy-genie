@@ -47,13 +47,13 @@ docker run -d --name twiggy-pg -e POSTGRES_PASSWORD=twiggy -e POSTGRES_DB=twiggy
 |---|---|
 | `DATABASE_URL` | Postgres connection string |
 | `JWT_SECRET` | signs user JWTs = MCP bearer tokens |
-| `LLM_PROVIDER` / `LLM_MODEL` | `google`+`gemini-2.5-flash` (default) or `openai`+`gpt-4.1-mini` |
+| `LLM_PROVIDER` / `LLM_MODEL` | `google`+`gemini-3.5-flash-lite` (default) or `openai`+`gpt-4.1-mini` |
 | `GOOGLE_GENERATIVE_AI_API_KEY` / `OPENAI_API_KEY` | key for the chosen provider |
 | `PUBLIC_BASE_URL` | public URL once deployed |
 | `SIM_STAGE_SECONDS` | seconds per order-lifecycle stage in the simulator |
 
 ### Test logins
-No fixed test accounts — the app issues users on demand:
+Demo account (vegetarian, peanut allergy, Bengaluru): `demo@twiggy.test` / `twiggy-demo-123`. The app also issues users on demand:
 - **Web:** the **Quick start** button creates a fresh profile instantly.
 - **Graders / MCP / automation:** `POST /api/eval/token` with a profile returns a bearer token:
   ```bash
@@ -110,9 +110,9 @@ cd server && npm run mcp:smoke
 | **M5** | Guardrails **in code**: allergen/diet block, >₹2000 re-ask, injection defense | ✅ |
 | **M6** | Eval script over the sample intents with metrics | ✅ `npm run eval` |
 | **G1** | Streaming replies + readable tool-call trace | ✅ |
-| **G2** | Preference memory from past orders | ◻️ (order history stored; surfacing is future work) |
+| **G2** | Preference memory from past orders | ✅ last 3 orders given to the agent |
 | **G3** | Live order tracking pushed into chat (SSE) | ✅ |
-| **Bonus** | Hinglish ordering (works via the LLM + same guardrails) | ✅ |
+| **Bonus** | Voice ordering (speech in and out, browser Web Speech API) and Hinglish | ◻️ built, voice needs a manual mic check |
 
 ---
 
@@ -150,10 +150,9 @@ The server serves the built web app, the REST API, and the MCP endpoint from a *
 
 Per the rules — any AI tool is allowed, and I must understand every line.
 
-- **Built with Claude (Claude Code).** Used for: scaffolding the project, writing the service layer / MCP wiring / React UI, and generating docs.
-- **Dataset analysis** (finding the 6 planted injections, mapping the 40 intents to grading behaviours) was done by scripting over the dataset, then the guardrails and eval scoring were designed around those findings.
-- **What I verified myself, by running it:** the REST + guardrail battery (17/17), the MCP client smoke test (12/12), the web build, and a full server type-check. See `server/src/mcp/smoke.ts` and the tests referenced in `ARCHITECTURE.md`.
-- **Human-owned decisions:** the data model, the single-shared-tool-core design, putting the confirmation id + guardrails in code (not the prompt), and the injection-sanitization-at-seed approach.
+- **Built with Claude Code.** Claude wrote the service layer, MCP server, agent, React UI, eval harness and docs, and proposed the architecture (single shared tool core, confirmation gate in code, injection sanitising at seed time).
+- **My part:** chose the track and requirements, supplied the API key, directed the UI (light theme, animations), and reviewed the result.
+- **Verification (run by Claude in my environment):** REST and guardrail battery, MCP client smoke test, type-check, web build, browser order flow and `npm run eval`.
 
 **For the walkthrough, be ready to explain** (`ARCHITECTURE.md` covers each):
 1. *Why the confirmation id lives in code* → `server/src/commerce/orders.ts` (`previewOrder`/`placeOrder`).

@@ -18,11 +18,17 @@ export function App() {
   const [cart, setCart] = useState<CartView | null>(null);
   const [order, setOrder] = useState<OrderView | null>(null);
 
+  const [cartOpen, setCartOpen] = useState(false);
+
+  const changeQty = async (dishId: string, qty: number) => {
+    try { setCart(await api.setQty(dishId, qty)); } catch (e) { console.error(e); }
+  };
+
   const refreshCart = useCallback(async () => {
     try { setCart(await api.cart()); } catch { /* ignore */ }
   }, []);
   const refreshOrder = useCallback(async () => {
-    try { setOrder(await api.track()); } catch { setOrder(null); }
+    try { setOrder((await api.orders()).orders[0] ?? null); } catch { setOrder(null); }
   }, []);
 
   const loadSession = useCallback(async () => {
@@ -48,15 +54,21 @@ export function App() {
   }, [authed, refreshOrder, refreshCart]);
 
   if (!authed) {
-    return <Login onAuth={() => setAuthed(true)} />;
+    return (
+      <>
+        <div className="aurora" aria-hidden><i /><i /><i /></div>
+        <Login onAuth={() => setAuthed(true)} />
+      </>
+    );
   }
 
   return (
     <div className="app">
+      <div className="aurora" aria-hidden><i /><i /><i /></div>
       <div className="topbar">
         <div className="brand">
-          <span className="logo">🍜</span>
-          <div>Twiggy Genie <small>order food from any AI assistant</small></div>
+          <span className="logo">🧞</span>
+          <div className="word">Twiggy <em>Genie</em></div>
         </div>
         <div className="profile-chip">
           {user && (
@@ -67,6 +79,7 @@ export function App() {
               <span>₹{user.defaultBudget}</span>
             </>
           )}
+          <button className="btn ghost cart-toggle" onClick={() => setCartOpen(true)}>🛒 {cart?.itemCount ?? 0}</button>
           <button className="link" onClick={() => { clearToken(); setAuthed(false); setUser(null); setCart(null); setOrder(null); }}>
             Log out
           </button>
@@ -74,7 +87,7 @@ export function App() {
       </div>
       <div className="main">
         <Chat onActivity={() => { refreshCart(); refreshOrder(); }} />
-        <CartPanel cart={cart} order={order} />
+        <CartPanel cart={cart} order={order} open={cartOpen} onClose={() => setCartOpen(false)} onQty={changeQty} />
       </div>
     </div>
   );

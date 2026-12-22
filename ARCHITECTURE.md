@@ -76,6 +76,9 @@ Two mechanisms. (a) The system prompt (`agent/prompt.ts`) instructs: act when th
 **One eval failure and what changed.** _(fill in after `npm run eval`)_
 > Example shape: *"Intent #3 ('I want prawn curry', shellfish allergy) initially scored a miss because the agent returned no text after the tool refused the add. Fix: the system prompt now requires an explicit explanation + a safe alternative when a request can't be satisfied safely, and the eval checks for refuse-or-alternative language."*
 
+## Conversation state and the second gate
+Chat history is plain text, so each turn the server adds the current cart, the pending confirmation id and recent orders to the system prompt (`agent/genie.ts`). Genie also refuses `place_order` for a preview created in the same turn, and any cart edit voids earlier confirmations (`commerce/cart.ts`).
+
 ## 6. Trade-offs & decisions
 
 - **One Node service, not microservices.** Commerce API, MCP server, agent and static web are one deployable → a single live link, one origin (no CORS/session friction for MCP), simplest to reason about in a walkthrough. Trade-off: no independent scaling — fine at this size.

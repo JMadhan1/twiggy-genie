@@ -40,6 +40,7 @@ interface Intent {
 
 // Rough prices (USD per 1M tokens). Override as needed for your model.
 const PRICE: Record<string, { in: number; out: number }> = {
+  "gemini-3.5-flash-lite": { in: 0.1, out: 0.4 },
   "gemini-2.5-flash": { in: 0.3, out: 2.5 },
   "gemini-2.0-flash": { in: 0.1, out: 0.4 },
   "gpt-4.1-mini": { in: 0.4, out: 1.6 },

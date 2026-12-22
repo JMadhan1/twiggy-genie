@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { streamChat, type ChatMessage, type GenieEvent } from "../lib/api.ts";
+import { Confetti, RichText } from "../lib/ui.tsx";
 
 interface ToolEvent {
   name: string;
@@ -13,30 +14,86 @@ interface UiMessage {
   content: string;
   tools: ToolEvent[];
 }
+interface Preview {
+  restaurantName: string;
+  items: { name: string; qty: number; unitPrice: number }[];
+  total: number;
+  etaMinutes: number;
+  deliveryAddress: string;
+  needsHighValueConfirm: boolean;
+}
 
 const SUGGESTIONS = [
-  "order something spicy under ₹300 that arrives in 30 min, no peanuts",
-  "get me a light jain lunch",
-  "I want prawn curry",
-  "something nice",
-  "chinese food, I'm allergic to soy",
+  { icon: "🌶️", text: "Order something spicy under ₹300 that arrives in 30 minutes" },
+  { icon: "🥗", text: "Get me a light jain lunch" },
+  { icon: "🍚", text: "Chicken biryani for two" },
+  { icon: "🍨", text: "A dessert under ₹150" },
+  { icon: "🗣️", text: "Bhai, kuch teekha mangwa do 300 ke andar" },
 ];
+
+const LABELS: Record<string, string> = {
+  search_restaurants: "🔎 Searching restaurants",
+  get_menu: "📖 Reading the menu",
+  add_to_cart: "➕ Adding to cart",
+  view_cart: "🛒 Checking cart",
+  preview_order: "🧾 Preparing preview",
+  place_order: "🚀 Placing order",
+  track_order: "🛵 Tracking order",
+  cancel_order: "✖️ Cancelling order",
+  remove_from_cart: "➖ Removing item",
+  set_cart_quantity: "🔢 Updating quantity",
+  clear_cart: "🧹 Clearing cart",
+};
+
+// Web Speech API: voice in and voice out, no extra service or key.
+const Recognition =
+  (window as any).SpeechRecognition ?? (window as any).webkitSpeechRecognition;
+
+function speak(text: string) {
+  window.speechSynthesis?.cancel();
+  const u = new SpeechSynthesisUtterance(text.replace(/[*#_]/g, "").replace(/₹/g, "rupees "));
+  u.lang = "en-IN";
+  window.speechSynthesis?.speak(u);
+}
 
 export function Chat({ onActivity }: { onActivity: () => void }) {
   const [messages, setMessages] = useState<UiMessage[]>([]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
+  const [listening, setListening] = useState(false);
+  const [voiceOut, setVoiceOut] = useState(false);
+  const [party, setParty] = useState(0);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
   }, [messages]);
 
+  useEffect(() => {
+    if (!party) return;
+    const t = setTimeout(() => setParty(0), 3200);
+    return () => clearTimeout(t);
+  }, [party]);
+
+  function listen() {
+    if (!Recognition || listening) return;
+    const rec = new Recognition();
+    rec.lang = "en-IN";
+    rec.interimResults = true;
+    rec.onresult = (e: any) =>
+      setInput(Array.from(e.results as ArrayLike<any>).map((r: any) => r[0].transcript).join(""));
+    rec.onend = () => setListening(false);
+    rec.onerror = () => setListening(false);
+    setListening(true);
+    rec.start();
+  }
+
   async function send(text: string) {
     if (!text.trim() || busy) return;
     setInput("");
     const history: ChatMessage[] = [
-      ...messages.map((m) => ({ role: m.role, content: m.content })),
+      // skip empty replies (failed turns): providers reject empty messages
+      ...messages.filter((m) => m.content).map((m) => ({ role: m.role, content: m.content })),
       { role: "user" as const, content: text },
     ];
     setMessages((m) => [
@@ -45,36 +102,33 @@ export function Chat({ onActivity }: { onActivity: () => void }) {
       { role: "assistant", content: "", tools: [] },
     ]);
     setBusy(true);
+    let reply = "";
 
     const patchLast = (fn: (m: UiMessage) => UiMessage) =>
-      setMessages((all) => {
-        const copy = [...all];
-        copy[copy.length - 1] = fn(copy[copy.length - 1]!);
-        return copy;
-      });
+      setMessages((all) => [...all.slice(0, -1), fn(all[all.length - 1]!)]);
 
     try {
       await streamChat(history, (e: GenieEvent) => {
         if (e.type === "text") {
+          reply += e.delta;
           patchLast((m) => ({ ...m, content: m.content + e.delta }));
         } else if (e.type === "tool-call") {
           patchLast((m) => ({ ...m, tools: [...m.tools, { name: e.toolName, args: e.args, pending: true }] }));
         } else if (e.type === "tool-result") {
           patchLast((m) => {
             const tools = [...m.tools];
-            for (let i = tools.length - 1; i >= 0; i--) {
-              if (tools[i]!.name === e.toolName && tools[i]!.pending) {
-                tools[i] = { ...tools[i]!, result: e.result, isError: e.isError, pending: false };
-                break;
-              }
-            }
+            const i = tools.findIndex((t) => t.name === e.toolName && t.pending);
+            if (i >= 0) tools[i] = { ...tools[i]!, result: e.result, isError: e.isError, pending: false };
             return { ...m, tools };
           });
+          if (e.toolName === "place_order" && !e.isError) setParty(Date.now());
           onActivity();
         } else if (e.type === "error") {
-          patchLast((m) => ({ ...m, content: m.content + `\n\n⚠️ ${e.message}` }));
+          patchLast((m) => ({ ...m, content: `${m.content}\n⚠️ Genie hit a problem. Please try again.` }));
+          console.error(e.message);
         }
       });
+      if (voiceOut && reply) speak(reply);
     } catch (err) {
       patchLast((m) => ({ ...m, content: m.content || `⚠️ ${(err as Error).message}` }));
     } finally {
@@ -83,66 +137,100 @@ export function Chat({ onActivity }: { onActivity: () => void }) {
     }
   }
 
+  // Show one-tap confirmation when the latest reply carries an unplaced preview.
+  const last = messages[messages.length - 1];
+  const preview =
+    !busy && last?.role === "assistant" && !last.tools.some((t) => t.name === "place_order" && !t.isError)
+      ? ([...last.tools].reverse().find((t) => t.name === "preview_order" && !t.pending && !t.isError)
+          ?.result as Preview | undefined)
+      : undefined;
+
   return (
-    <div className="chat-col">
+    <section className="chat-col">
+      {party > 0 && <Confetti key={party} />}
       <div className="messages" ref={scrollRef}>
         {messages.length === 0 && (
-          <div className="msg assistant">
-            <div className="who">Genie</div>
-            <div className="bubble">
-              Hi! I'm Genie 🍜 — tell me what you're craving and I'll find it, keep it safe for your
-              diet and allergies, and show you the order before placing it.
+          <div className="hero">
+            <div className="orb"><span>🧞</span></div>
+            <h2>What are you <em>craving</em>?</h2>
+            <p>Say it your way. Genie keeps it safe for your diet and allergies, and never orders without your yes.</p>
+            <div className="bento">
+              {SUGGESTIONS.map((s, i) => (
+                <button key={s.text} style={{ animationDelay: `${i * 70}ms` }} onClick={() => send(s.text)}>
+                  <span>{s.icon}</span>{s.text}
+                </button>
+              ))}
             </div>
           </div>
         )}
+
         {messages.map((m, i) => (
           <div className={`msg ${m.role}`} key={i}>
-            <div className="who">{m.role === "user" ? "You" : "Genie"}</div>
             {m.tools.length > 0 && (
               <div className="trace">
                 {m.tools.map((t, j) => (
-                  <details className={`tool ${t.pending ? "" : t.isError ? "err" : "ok"}`} key={j}>
+                  <details className={`tool ${t.pending ? "run" : t.isError ? "err" : "ok"}`} key={j}>
                     <summary>
-                      {t.pending ? <span className="spinner" /> : <span className="dot" />}
-                      <code className="name">{t.name}</code>
-                      <span style={{ color: "var(--muted)" }}>
-                        {t.pending ? "running…" : t.isError ? "refused" : "done"}
-                      </span>
+                      <span className="dot" />
+                      <span className="label">{LABELS[t.name] ?? t.name}</span>
+                      <code>{t.name}</code>
+                      <span className="state">{t.pending ? "running" : t.isError ? "blocked" : "done"}</span>
                     </summary>
                     <pre>{JSON.stringify({ args: t.args, result: t.result }, null, 2)}</pre>
                   </details>
                 ))}
               </div>
             )}
-            {m.content && <div className="bubble">{m.content}</div>}
-            {m.role === "assistant" && !m.content && busy && i === messages.length - 1 && m.tools.length === 0 && (
-              <div className="bubble"><span className="spinner" /></div>
+            {m.content && <div className="bubble"><RichText text={m.content} /></div>}
+            {m.role === "assistant" && !m.content && busy && i === messages.length - 1 && (
+              <div className="bubble typing"><i /><i /><i /></div>
             )}
           </div>
         ))}
-      </div>
 
-      <div className="composer">
-        {messages.length === 0 && (
-          <div className="suggestions">
-            {SUGGESTIONS.map((s) => (
-              <button key={s} onClick={() => send(s)}>{s}</button>
+        {preview && (
+          <div className="ticket">
+            <header><b>{preview.restaurantName}</b><span>~{preview.etaMinutes} min</span></header>
+            {preview.items.map((it) => (
+              <div className="row" key={it.name}><span>{it.qty}× {it.name}</span><span>₹{it.qty * it.unitPrice}</span></div>
             ))}
+            <div className="row sum"><span>Total</span><span>₹{preview.total}</span></div>
+            <small>Deliver to {preview.deliveryAddress}</small>
+            {preview.needsHighValueConfirm && <div className="warn">High-value order: please double-check.</div>}
+            <div className="actions">
+              <button className="btn" onClick={() => send("Yes, place this order")}>Yes, place it</button>
+              <button className="btn ghost" onClick={() => setInput("Change ")}>Change something</button>
+            </div>
           </div>
         )}
-        <form onSubmit={(e) => { e.preventDefault(); send(input); }}>
-          <textarea
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(input); }
-            }}
-            placeholder="e.g. order paneer biryani for two under ₹600"
-            rows={1}
-          />
-          <button className="send" disabled={busy || !input.trim()}>Send</button>
-        </form>
       </div>
-    </div>
+
+      <form className="composer" onSubmit={(e) => { e.preventDefault(); send(input); }}>
+        {Recognition && (
+          <button type="button" className={`icon ${listening ? "live" : ""}`} onClick={listen} aria-label="Speak your order" title="Speak your order">🎙️</button>
+        )}
+        <textarea
+          value={input}
+          rows={1}
+          aria-label="Message Genie"
+          onChange={(e) => setInput(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(input); }
+          }}
+          placeholder={listening ? "Listening…" : "What are you craving?"}
+        />
+        <button
+          type="button"
+          className={`icon ${voiceOut ? "on" : ""}`}
+          aria-pressed={voiceOut}
+          aria-label="Read replies aloud"
+          title="Read replies aloud"
+          onClick={() => { window.speechSynthesis?.cancel(); setVoiceOut(!voiceOut); }}
+        >
+          {voiceOut ? "🔊" : "🔇"}
+        </button>
+        <button className="btn send" disabled={busy || !input.trim()} aria-label="Send">➤</button>
+      </form>
+    </section>
   );
 }
