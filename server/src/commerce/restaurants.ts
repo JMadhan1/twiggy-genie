@@ -65,13 +65,6 @@ export async function searchRestaurants(
   if (filters.cuisine) where.cuisine = { equals: filters.cuisine, mode: "insensitive" };
   if (filters.minRating) where.rating = { gte: filters.minRating };
   if (openNow) where.isOpen = true;
-  if (filters.query) {
-    where.OR = [
-      { name: { contains: filters.query, mode: "insensitive" } },
-      { cuisine: { contains: filters.query, mode: "insensitive" } },
-    ];
-  }
-
   const restaurants = await prisma.restaurant.findMany({
     where,
     include: { dishes: true },
@@ -79,9 +72,16 @@ export async function searchRestaurants(
   });
 
   const results: RestaurantResult[] = [];
+  // A query matches dish names ("chicken biryani") or the restaurant's name/cuisine.
+  const q = filters.query?.trim().toLowerCase() ?? "";
+  const words = q.split(/\s+/).filter(Boolean);
+  const dishHit = (name: string) => words.every((w) => name.toLowerCase().includes(w));
+
   for (const r of restaurants) {
+    const placeHit = !q || `${r.name} ${r.cuisine}`.toLowerCase().includes(q);
     const matching = r.dishes
       .map(toDishView)
+      .filter((d) => placeHit || dishHit(d.name))
       .filter((d) => dishMatchesFilters(d, filters))
       .filter((d) => (filters.includeUnsafe ? true : checkDishSafety(d, profile).safe));
 
@@ -93,7 +93,12 @@ export async function searchRestaurants(
     if (filters.maxEtaMinutes && eta > filters.maxEtaMinutes) continue;
 
     const sample = [...matching]
-      .sort((a, b) => b.rating - a.rating || a.price - b.price)
+      .sort(
+        (a, b) =>
+          Number(!!q && dishHit(b.name)) - Number(!!q && dishHit(a.name)) ||
+          b.rating - a.rating ||
+          a.price - b.price,
+      )
       .slice(0, 4);
 
     results.push({
@@ -119,12 +124,6 @@ function dishMatchesFilters(d: DishView, f: SearchFilters): boolean {
   if (f.maxPrice !== undefined && d.price > f.maxPrice) return false;
   if (f.maxSpice !== undefined && d.spiceLevel > f.maxSpice) return false;
   if (f.minSpice !== undefined && d.spiceLevel < f.minSpice) return false;
-  if (f.query) {
-    const q = f.query.toLowerCase();
-    // query already matched at restaurant level; keep dishes loosely relevant
-    // but don't over-filter (a cuisine query shouldn't drop all dishes).
-    void q;
-  }
   return true;
 }
 
