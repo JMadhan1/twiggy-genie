@@ -4,6 +4,17 @@ India AI Open · Round 2 · **AI Engineer · Build**
 
 A user can say *"order something spicy under ₹300 that arrives in 30 minutes, no peanuts, I'm vegetarian"* — in **Twiggy's own web chat (Genie)** or in **any MCP client** (Claude Desktop, Cursor, MCP Inspector) — and the agent gets it right, **safely**, every time.
 
+## Live
+
+| | |
+|---|---|
+| Web app | https://twiggy-genie-roan.vercel.app (also served at https://accio-dh26.onrender.com) |
+| Demo tour | https://twiggy-genie-roan.vercel.app/demo |
+| MCP endpoint | https://accio-dh26.onrender.com/mcp |
+| Test token | `POST https://accio-dh26.onrender.com/api/eval/token` |
+
+The backend runs on a free Render instance, so the first request after a quiet spell can take about a minute.
+
 Three pieces, one codebase:
 
 | Piece | What it is | Where |
