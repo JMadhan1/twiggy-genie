@@ -1,12 +1,13 @@
 import type { CartView, OrderView } from "../lib/api.ts";
 import { CountUp } from "../lib/ui.tsx";
+import { Icon, foodFor, photo } from "../lib/art.tsx";
 
 const FLOW = [
-  { id: "PLACED", icon: "🧾", label: "Placed" },
-  { id: "ACCEPTED", icon: "✅", label: "Accepted" },
-  { id: "PREPARING", icon: "👨‍🍳", label: "Cooking" },
-  { id: "OUT_FOR_DELIVERY", icon: "🛵", label: "On the way" },
-  { id: "DELIVERED", icon: "🎉", label: "Delivered" },
+  { id: "PLACED", icon: "receipt", label: "Placed" },
+  { id: "ACCEPTED", icon: "check", label: "Accepted" },
+  { id: "PREPARING", icon: "spark", label: "Cooking" },
+  { id: "OUT_FOR_DELIVERY", icon: "bike", label: "On the way" },
+  { id: "DELIVERED", icon: "star", label: "Delivered" },
 ];
 
 interface Props {
@@ -23,19 +24,19 @@ export function CartPanel({ cart, order, open, onClose, onQty }: Props) {
     <aside className={`cart-col ${open ? "open" : ""}`}>
       <header className="cart-head">
         <h3>Your cart</h3>
-        <button className="icon close" onClick={onClose} aria-label="Close cart">✕</button>
+        <button className="icon close" onClick={onClose} aria-label="Close cart"><Icon name="close" /></button>
       </header>
 
       <div className="cart-body">
         {!cart || cart.empty ? (
-          <div className="cart-empty"><span>🍽️</span>Nothing here yet.<br />Ask Genie for something tasty.</div>
+          <div className="cart-empty"><img src={photo("thali", 240)} alt="" /><b>Your plate is empty</b>Ask Genie for something tasty.</div>
         ) : (
           <>
             <div className="cart-rest">from <b>{cart.restaurantName}</b></div>
             {cart.items.map((it) => (
               <div className="cart-item" key={it.dishId}>
-                <span className={`veg ${it.vegType}`} title={it.vegType} />
-                <div className="name">{it.name}<small>₹{it.unitPrice}</small></div>
+                <img src={photo(foodFor(it.name), 120)} alt="" />
+                <div className="name">{it.name}<small><span className={`veg ${it.vegType}`} title={it.vegType} /> ₹{it.unitPrice}</small></div>
                 <div className="stepper">
                   <button onClick={() => onQty(it.dishId, it.qty - 1)} aria-label={`Fewer ${it.name}`}>−</button>
                   <b key={it.qty}>{it.qty}</b>
@@ -57,7 +58,7 @@ export function CartPanel({ cart, order, open, onClose, onQty }: Props) {
               <>
                 <div className="road">
                   <div className="fill" style={{ width: `${(stage / (FLOW.length - 1)) * 100}%` }} />
-                  <span className="rider" style={{ left: `${(stage / (FLOW.length - 1)) * 100}%` }}>{FLOW[stage]?.icon}</span>
+                  <span className="rider" style={{ left: `${(stage / (FLOW.length - 1)) * 100}%` }}><Icon name={FLOW[stage]?.icon ?? "receipt"} size={16} /></span>
                 </div>
                 <div className="road-labels">
                   {FLOW.map((s, i) => <span key={s.id} className={i <= stage ? "on" : ""}>{s.label}</span>)}

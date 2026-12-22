@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Login } from "./components/Login.tsx";
 import { Chat } from "./components/Chat.tsx";
 import { CartPanel } from "./components/CartPanel.tsx";
+import { Icon, Logo } from "./lib/art.tsx";
 import {
   api,
   getToken,
@@ -55,19 +56,15 @@ export function App() {
 
   if (!authed) {
     return (
-      <>
-        <div className="aurora" aria-hidden><i /><i /><i /></div>
-        <Login onAuth={() => setAuthed(true)} />
-      </>
+      <Login onAuth={() => setAuthed(true)} />
     );
   }
 
   return (
     <div className="app">
-      <div className="aurora" aria-hidden><i /><i /><i /></div>
       <div className="topbar">
         <div className="brand">
-          <span className="logo">🧞</span>
+          <Logo />
           <div className="word">Twiggy <em>Genie</em></div>
         </div>
         <div className="profile-chip">
@@ -79,7 +76,7 @@ export function App() {
               <span>₹{user.defaultBudget}</span>
             </>
           )}
-          <button className="btn ghost cart-toggle" onClick={() => setCartOpen(true)}>🛒 {cart?.itemCount ?? 0}</button>
+          <button className="btn ghost cart-toggle" onClick={() => setCartOpen(true)} aria-label="Open cart"><Icon name="bag" size={17} /> {cart?.itemCount ?? 0}</button>
           <a className="link demo-link" href="/demo">Demo</a>
           <button className="link" onClick={() => { clearToken(); setAuthed(false); setUser(null); setCart(null); setOrder(null); }}>
             Log out

@@ -94,7 +94,7 @@ export async function createEvalUser(profile: EvalProfile): Promise<{ token: str
       lng: center.lng,
       diet: profile.diet ? normalizeDiet(profile.diet) : "veg",
       allergens: profile.allergens ?? [],
-      addressLine: "Eval Address",
+      addressLine: "Home",
       defaultBudget: profile.budget ?? 500,
       isEval: true,
       cart: { create: {} },

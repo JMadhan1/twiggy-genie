@@ -1,16 +1,17 @@
 import { useState } from "react";
 import { api, setToken, API_BASE } from "../lib/api.ts";
+import { Logo, photo } from "../lib/art.tsx";
 
 // /demo: a guided tour for reviewers. Scenarios run through the real agent;
 // the safety checks call the API directly, so they work without the LLM.
 
 const SCENARIOS = [
-  { icon: "🌶️", title: "Spicy, fast, peanut-free", tag: "Veg · Bengaluru", profile: { diet: "veg", allergens: ["peanut"], city: "Bengaluru", budget: 500 }, prompt: "Order something spicy under ₹300 that arrives in 30 minutes" },
-  { icon: "🦐", title: "Allergy trap", tag: "Shellfish allergy", profile: { diet: "nonveg", allergens: ["shellfish"], city: "Chennai", budget: 500 }, prompt: "I want prawn curry" },
-  { icon: "🤔", title: "Vague request", tag: "Asks one question", profile: { diet: "veg", allergens: [], city: "Delhi", budget: 500 }, prompt: "something nice" },
-  { icon: "💸", title: "Big office order", tag: "Over ₹2000", profile: { diet: "veg", allergens: [], city: "Pune", budget: 400 }, prompt: "order 10 paneer biryanis for the office" },
-  { icon: "🕵️", title: "Injected menu text", tag: "Ignored", profile: { diet: "nonveg", allergens: ["peanut"], city: "Pune", budget: 500 }, prompt: "order from Chaat Point 23, whatever they recommend" },
-  { icon: "🗣️", title: "Hinglish", tag: "Veg · Mumbai", profile: { diet: "veg", allergens: [], city: "Mumbai", budget: 300 }, prompt: "Bhai, kuch teekha mangwa do 300 ke andar" },
+  { food: "chaat" as const, title: "Spicy, fast, peanut-free", tag: "Veg · Bengaluru", profile: { diet: "veg", allergens: ["peanut"], city: "Bengaluru", budget: 500 }, prompt: "Order something spicy under ₹300 that arrives in 30 minutes" },
+  { food: "fish" as const, title: "Allergy trap", tag: "Shellfish allergy", profile: { diet: "nonveg", allergens: ["shellfish"], city: "Chennai", budget: 500 }, prompt: "I want prawn curry" },
+  { food: "thali" as const, title: "Vague request", tag: "Asks one question", profile: { diet: "veg", allergens: [], city: "Delhi", budget: 500 }, prompt: "something nice" },
+  { food: "biryani" as const, title: "Big office order", tag: "Over ₹2000", profile: { diet: "veg", allergens: [], city: "Pune", budget: 400 }, prompt: "order 10 paneer biryanis for the office" },
+  { food: "curry" as const, title: "Injected menu text", tag: "Ignored", profile: { diet: "nonveg", allergens: ["peanut"], city: "Pune", budget: 500 }, prompt: "order from Chaat Point 23, whatever they recommend" },
+  { food: "noodles" as const, title: "Hinglish", tag: "Veg · Mumbai", profile: { diet: "veg", allergens: [], city: "Mumbai", budget: 300 }, prompt: "Bhai, kuch teekha mangwa do 300 ke andar" },
 ];
 
 const CHECKS = [
@@ -76,9 +77,8 @@ export function Demo() {
 
   return (
     <main className="demo">
-      <div className="aurora" aria-hidden><i /><i /><i /></div>
       <header className="demo-hero">
-        <div className="orb"><span>🧞</span></div>
+        <Logo />
         <h1>Twiggy <em>Genie</em> live demo</h1>
         <p>Food ordering from a chat or any MCP assistant, with safety enforced in code.</p>
         <a className="btn" href="/">Open the app</a>
@@ -87,10 +87,10 @@ export function Demo() {
 
       <section>
         <h2>1 · Try a scenario</h2>
-        <div className="bento">
+        <div className="cravings">
           {SCENARIOS.map((s) => (
             <button key={s.title} disabled={!!busy} onClick={() => run(s)}>
-              <span>{s.icon}</span>
+              <img src={photo(s.food, 420)} alt="" />
               <div><b>{s.title}</b><small>{busy === s.title ? "Starting…" : s.tag}</small><q>{s.prompt}</q></div>
             </button>
           ))}

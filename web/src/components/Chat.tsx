@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { streamChat, type ChatMessage, type GenieEvent } from "../lib/api.ts";
 import { Confetti, RichText } from "../lib/ui.tsx";
+import { Icon, Logo, foodFor, photo, type Food } from "../lib/art.tsx";
 
 interface ToolEvent {
   name: string;
@@ -23,27 +24,59 @@ interface Preview {
   needsHighValueConfirm: boolean;
 }
 
-const SUGGESTIONS = [
-  { icon: "🌶️", text: "Order something spicy under ₹300 that arrives in 30 minutes" },
-  { icon: "🥗", text: "Get me a light jain lunch" },
-  { icon: "🍚", text: "Chicken biryani for two" },
-  { icon: "🍨", text: "A dessert under ₹150" },
-  { icon: "🗣️", text: "Bhai, kuch teekha mangwa do 300 ke andar" },
+interface Place {
+  id: string;
+  name: string;
+  cuisine: string;
+  rating: number;
+  etaMinutes: number;
+  sampleDishes: { id: string; name: string; price: number }[];
+}
+
+const SUGGESTIONS: { food: Food; title: string; text: string }[] = [
+  { food: "chaat", title: "Spicy and fast", text: "Order something spicy under ₹300 that arrives in 30 minutes" },
+  { food: "thali", title: "Jain lunch", text: "Get me a light jain lunch" },
+  { food: "biryani", title: "Biryani for two", text: "Chicken biryani for two" },
+  { food: "sweet", title: "Sweet tooth", text: "A dessert under ₹150" },
+  { food: "salad", title: "Keep it light", text: "Something healthy under ₹250" },
+  { food: "curry", title: "Hinglish", text: "Bhai, kuch teekha mangwa do 300 ke andar" },
 ];
 
-const LABELS: Record<string, string> = {
-  search_restaurants: "🔎 Searching restaurants",
-  get_menu: "📖 Reading the menu",
-  add_to_cart: "➕ Adding to cart",
-  view_cart: "🛒 Checking cart",
-  preview_order: "🧾 Preparing preview",
-  place_order: "🚀 Placing order",
-  track_order: "🛵 Tracking order",
-  cancel_order: "✖️ Cancelling order",
-  remove_from_cart: "➖ Removing item",
-  set_cart_quantity: "🔢 Updating quantity",
-  clear_cart: "🧹 Clearing cart",
+const STEPS: Record<string, [string, string]> = {
+  search_restaurants: ["search", "Searched restaurants"],
+  get_menu: ["book", "Read the menu"],
+  add_to_cart: ["plus", "Added to cart"],
+  view_cart: ["bag", "Checked the cart"],
+  preview_order: ["receipt", "Prepared your preview"],
+  place_order: ["check", "Placed the order"],
+  track_order: ["bike", "Tracked the order"],
+  cancel_order: ["close", "Cancelled the order"],
+  remove_from_cart: ["close", "Removed an item"],
+  set_cart_quantity: ["plus", "Changed quantity"],
+  clear_cart: ["bag", "Cleared the cart"],
 };
+
+/** Swipeable cards for whatever the latest search returned. */
+function Places({ places, onPick }: { places: Place[]; onPick: (p: Place) => void }) {
+  return (
+    <div className="rail">
+      {places.slice(0, 6).map((p, i) => (
+        <article className="place" key={p.id} style={{ animationDelay: `${i * 90}ms` }}>
+          <div className="pic">
+            <img src={photo(foodFor(`${p.sampleDishes[0]?.name ?? ""} ${p.cuisine}`), 360)} alt="" loading="lazy" />
+            <span className="eta"><Icon name="clock" size={13} /> {p.etaMinutes} min</span>
+          </div>
+          <div className="body">
+            <b>{p.name}</b>
+            <small><span className="rating"><Icon name="star" size={12} /> {p.rating}</span> {p.cuisine}</small>
+            <small>{p.sampleDishes[0]?.name} · ₹{p.sampleDishes[0]?.price}</small>
+            <button type="button" onClick={() => onPick(p)}>See menu</button>
+          </div>
+        </article>
+      ))}
+    </div>
+  );
+}
 
 // Web Speech API: voice in and voice out, no extra service or key.
 const Recognition =
@@ -161,13 +194,13 @@ export function Chat({ onActivity }: { onActivity: () => void }) {
       <div className="messages" ref={scrollRef}>
         {messages.length === 0 && (
           <div className="hero">
-            <div className="orb"><span>🧞</span></div>
-            <h2>What are you <em>craving</em>?</h2>
-            <p>Say it your way. Genie keeps it safe for your diet and allergies, and never orders without your yes.</p>
-            <div className="bento">
+            <h1>Hungry? <span className="mark">Just say it.</span></h1>
+            <p>Genie finds it, keeps it safe for your diet and allergies, and waits for your yes.</p>
+            <div className="cravings">
               {SUGGESTIONS.map((s, i) => (
-                <button key={s.text} style={{ animationDelay: `${i * 70}ms` }} onClick={() => send(s.text)}>
-                  <span>{s.icon}</span>{s.text}
+                <button key={s.text} style={{ animationDelay: `${i * 80}ms` }} onClick={() => send(s.text)}>
+                  <img src={photo(s.food, 420)} alt="" />
+                  <span><b>{s.title}</b><small>{s.text}</small></span>
                 </button>
               ))}
             </div>
@@ -178,31 +211,40 @@ export function Chat({ onActivity }: { onActivity: () => void }) {
           <div className={`msg ${m.role}`} key={i}>
             {m.tools.length > 0 && (
               <div className="trace">
-                {m.tools.map((t, j) => (
-                  <details className={`tool ${t.pending ? "run" : t.isError ? "err" : "ok"}`} key={j}>
-                    <summary>
-                      <span className="dot" />
-                      <span className="label">{LABELS[t.name] ?? t.name}</span>
-                      <code>{t.name}</code>
-                      <span className="state">{t.pending ? "running" : t.isError ? "blocked" : "done"}</span>
-                    </summary>
-                    <pre>{JSON.stringify({ args: t.args, result: t.result }, null, 2)}</pre>
-                  </details>
-                ))}
+                {m.tools.map((t, j) => {
+                  const [icon, label] = STEPS[t.name] ?? ["spark", t.name];
+                  return (
+                    <details className={`tool ${t.pending ? "run" : t.isError ? "err" : "ok"}`} key={j}>
+                      <summary>
+                        <span className="badge"><Icon name={t.isError ? "shield" : icon} size={14} /></span>
+                        {t.isError ? "Blocked for safety" : label}
+                      </summary>
+                      <pre>{`${t.name}\n${JSON.stringify({ args: t.args, result: t.result }, null, 2)}`}</pre>
+                    </details>
+                  );
+                })}
               </div>
             )}
+            {(() => {
+              const found = [...m.tools].reverse().find(
+                (t) => t.name === "search_restaurants" && Array.isArray(t.result) && t.result.length > 0,
+              );
+              return found ? (
+                <Places places={found.result as Place[]} onPick={(p) => send(`Show me the menu at ${p.name} (${p.id})`)} />
+              ) : null;
+            })()}
             {m.content && <div className="bubble"><RichText text={m.content} /></div>}
             {m.role === "assistant" && !m.content && busy && i === messages.length - 1 && (
-              <div className="bubble typing"><i /><i /><i /></div>
+              <div className="cooking"><Logo /><span>Cooking up an answer…</span></div>
             )}
           </div>
         ))}
 
         {preview && (
           <div className="ticket">
-            <header><b>{preview.restaurantName}</b><span>~{preview.etaMinutes} min</span></header>
+            <header><b>{preview.restaurantName}</b><span><Icon name="clock" size={14} /> {preview.etaMinutes} min</span></header>
             {preview.items.map((it) => (
-              <div className="row" key={it.name}><span>{it.qty}× {it.name}</span><span>₹{it.qty * it.unitPrice}</span></div>
+              <div className="row" key={it.name}><img src={photo(foodFor(it.name), 80)} alt="" /><span>{it.qty}× {it.name}</span><b>₹{it.qty * it.unitPrice}</b></div>
             ))}
             <div className="row sum"><span>Total</span><span>₹{preview.total}</span></div>
             <small>Deliver to {preview.deliveryAddress}</small>
@@ -217,7 +259,7 @@ export function Chat({ onActivity }: { onActivity: () => void }) {
 
       <form className="composer" onSubmit={(e) => { e.preventDefault(); send(input); }}>
         {Recognition && (
-          <button type="button" className={`icon ${listening ? "live" : ""}`} onClick={listen} aria-label="Speak your order" title="Speak your order">🎙️</button>
+          <button type="button" className={`icon ${listening ? "live" : ""}`} onClick={listen} aria-label="Speak your order" title="Speak your order"><Icon name="mic" /></button>
         )}
         <textarea
           value={input}
@@ -237,9 +279,9 @@ export function Chat({ onActivity }: { onActivity: () => void }) {
           title="Read replies aloud"
           onClick={() => { window.speechSynthesis?.cancel(); setVoiceOut(!voiceOut); }}
         >
-          {voiceOut ? "🔊" : "🔇"}
+          <Icon name={voiceOut ? "sound" : "mute"} />
         </button>
-        <button className="btn send" disabled={busy || !input.trim()} aria-label="Send">➤</button>
+        <button className="btn send" disabled={busy || !input.trim()} aria-label="Send"><Icon name="send" /></button>
       </form>
     </section>
   );

@@ -1,5 +1,9 @@
 import { useState } from "react";
 import { api, setToken } from "../lib/api.ts";
+import { Icon, Logo, photo, type Food } from "../lib/art.tsx";
+
+const WORDS = ["spicy", "jain", "peanut-free", "under ₹300", "in 30 min"];
+const PLATES: Food[] = ["biryani", "dosa", "curry", "noodles", "salad", "sweet"];
 
 const ALLERGENS = ["dairy", "egg", "gluten", "peanut", "shellfish", "soy", "tree_nut"];
 const CITIES = ["Bengaluru", "Mumbai", "Delhi", "Hyderabad", "Chennai", "Pune"];
@@ -44,11 +48,31 @@ export function Login({ onAuth }: { onAuth: () => void }) {
   }
 
   return (
-    <div className="login-wrap">
+    <div className="landing">
+      <section className="pitch">
+        <div className="brand"><Logo /><div className="word">Twiggy <em>Genie</em></div></div>
+        <h1>
+          Dinner,<br />
+          <span className="swap" aria-label="your way">
+            <span aria-hidden>{[...WORDS, WORDS[0]].map((w, i) => <i key={i}>{w}</i>)}</span>
+          </span><br />
+          and safe.
+        </h1>
+        <p>Order by chatting here, or from any AI assistant over MCP. Allergies and diet are checked in code.</p>
+        <div className="orbit" aria-hidden>
+          {PLATES.map((f, i) => (
+            <img key={f} src={photo(f, 320)} alt="" style={{ animationDelay: `${i * -1.3}s` }} />
+          ))}
+        </div>
+        <ul className="proof">
+          <li><Icon name="shield" size={16} /> Allergens blocked</li>
+          <li><Icon name="check" size={16} /> Nothing ordered without your yes</li>
+          <li><Icon name="bike" size={16} /> Live tracking</li>
+        </ul>
+      </section>
       <form className="login" onSubmit={go}>
-        <div className="orb small"><span>🧞</span></div>
-        <h1>Twiggy <em>Genie</em></h1>
-        <p className="sub">Say what you crave. We keep it safe.</p>
+        <h2>Who's eating?</h2>
+        <p className="sub">Tell Genie once. It remembers for every order.</p>
 
         {mode !== "quick" && (
           <>
@@ -61,29 +85,31 @@ export function Login({ onAuth }: { onAuth: () => void }) {
 
         {mode !== "login" && (
           <>
+            <label>Diet</label>
+            <div className="segmented" role="radiogroup" aria-label="Diet">
+              {DIETS.map((d) => (
+                <button type="button" role="radio" aria-checked={diet === d} key={d} className={diet === d ? "on" : ""} onClick={() => setDiet(d)}>
+                  {d === "nonveg" ? "Non-veg" : d[0]!.toUpperCase() + d.slice(1)}
+                </button>
+              ))}
+            </div>
             <div className="row">
               <div>
-                <label>Diet</label>
-                <select value={diet} onChange={(e) => setDiet(e.target.value)}>
-                  {DIETS.map((d) => <option key={d} value={d}>{d}</option>)}
-                </select>
-              </div>
-              <div>
-                <label>City</label>
-                <select value={city} onChange={(e) => setCity(e.target.value)}>
+                <label htmlFor="city">City</label>
+                <select id="city" value={city} onChange={(e) => setCity(e.target.value)}>
                   {CITIES.map((c) => <option key={c} value={c}>{c}</option>)}
                 </select>
               </div>
               <div>
-                <label>Budget ₹</label>
-                <input type="number" value={budget} onChange={(e) => setBudget(Number(e.target.value))} min={100} />
+                <label htmlFor="budget">Budget ₹</label>
+                <input id="budget" type="number" value={budget} onChange={(e) => setBudget(Number(e.target.value))} min={100} />
               </div>
             </div>
             <label>Allergens to avoid</label>
             <div className="allergen-pills">
               {ALLERGENS.map((a) => (
                 <button type="button" key={a} className={allergens.includes(a) ? "on" : ""} onClick={() => toggleAllergen(a)}>
-                  {a}
+                  {a.replace("_", " ")}
                 </button>
               ))}
             </div>
@@ -107,6 +133,7 @@ export function Login({ onAuth }: { onAuth: () => void }) {
             <button type="button" className="link" onClick={() => setMode("quick")}>← Quick start (no account)</button>
           </div>
         )}
+        <a className="demo-link" href="/demo">See the live demo tour</a>
       </form>
     </div>
   );
