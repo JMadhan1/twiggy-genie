@@ -21,6 +21,8 @@ const cart = {
   etaMinutes: z.number().nullable(),
   needsHighValueConfirm: z.boolean(),
   empty: z.boolean(),
+  budget: z.number(),
+  overBudget: z.boolean(),
 };
 
 const order = {
@@ -54,6 +56,7 @@ export const outputShapes: Record<string, z.ZodRawShape> = {
     confirmationId: z.string(), restaurantId: z.string(), restaurantName: z.string(),
     items: z.array(line), total: z.number(), etaMinutes: z.number(), deliveryAddress: z.string(),
     expiresAt: z.string(), needsHighValueConfirm: z.boolean(), message: z.string(),
+    budget: z.number(), overBudget: z.boolean(),
   },
   place_order: order,
   track_order: order,

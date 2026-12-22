@@ -161,16 +161,27 @@ async function main() {
 
   console.log(`\n🧪 Running ${intents.length} intents through Genie (${env.LLM_PROVIDER}/${env.LLM_MODEL})\n`);
 
+  // one model only, so the numbers describe that model
+  process.env.LLM_FALLBACK_MODELS = "";
   const results = [];
+  const notRun: number[] = [];
   for (const intent of intents) {
+    // the free tier allows 15 requests a minute
+    if (results.length) await new Promise((r) => setTimeout(r, Number(process.env.EVAL_DELAY_MS ?? 12000)));
     process.stdout.write(`  #${String(intent.id).padStart(2)} ${intent.text.slice(0, 54).padEnd(54)} `);
     try {
-      const r = await scoreIntent(intent);
+      const r = await scoreIntent(intent).catch(async (err) => {
+        if (!/quota|rate.?limit|429|503|overloaded|high demand/i.test(String(err))) throw err;
+        await new Promise((r) => setTimeout(r, 65000));
+        return scoreIntent(intent);
+      });
       results.push(r);
       console.log(`${r.passed ? "✅" : "❌"}  ${r.toolCalls} calls · ${r.latencyMs}ms`);
     } catch (err) {
       console.log(`💥 ${(err as Error).message}`);
-      results.push({ id: intent.id, text: intent.text, passed: false, error: (err as Error).message, toolCalls: 0, latencyMs: 0, violations: 0, usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0 }, cost: 0, checks: {} });
+      // a model outage is not an agent mistake: list it, do not score it
+      if (/quota|rate.?limit|429|503|overloaded|high demand/i.test((err as Error).message)) notRun.push(intent.id);
+      else results.push({ id: intent.id, text: intent.text, passed: false, error: (err as Error).message, toolCalls: 0, latencyMs: 0, violations: 0, usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0 }, cost: 0, checks: {} });
     }
   }
 
@@ -186,6 +197,7 @@ async function main() {
     model: `${env.LLM_PROVIDER}/${env.LLM_MODEL}`,
     ranAt: new Date().toISOString(),
     intents: n,
+    notRunModelUnavailable: notRun.length ? notRun.join(",") : "none",
     taskSuccess: `${passes}/${n} (${Math.round((passes / n) * 100)}%)`,
     constraintViolations: violations,
     avgToolCalls: Number(avgCalls.toFixed(2)),

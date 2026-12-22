@@ -14,6 +14,7 @@ import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { tools } from "./tools.js";
 import { outputShapes } from "./schemas.js";
+import { RESOURCE_METADATA_URL } from "./oauth.js";
 import { CARD_HTML, CARD_MIME, CARD_URI } from "./card.js";
 import { bearerFromHeader, verifyToken } from "../lib/auth.js";
 import { HttpError } from "../commerce/users.js";
@@ -82,6 +83,8 @@ function authUserId(req: Request, res: Response): string | null {
   const token = bearerFromHeader(req.headers.authorization);
   const payload = token ? verifyToken(token) : null;
   if (!payload) {
+    // tells OAuth-capable clients where to sign in
+    res.setHeader("WWW-Authenticate", `Bearer resource_metadata="${RESOURCE_METADATA_URL}"`);
     res.status(401).json({
       jsonrpc: "2.0",
       error: { code: -32001, message: "Unauthorized: a valid Bearer token is required" },

@@ -10,6 +10,7 @@ import { genieRouter } from "./routes/genie.js";
 import { errorHandler } from "./routes/middleware.js";
 import { handleMcpPost, handleMcpSessionRequest } from "./mcp/server.js";
 import { startSimulator } from "./commerce/simulator.js";
+import { oauthRouter } from "./mcp/oauth.js";
 import { tools } from "./mcp/tools.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -17,13 +18,17 @@ const WEB_DIST = path.resolve(__dirname, "../../web/dist");
 
 const app = express();
 app.disable("x-powered-by");
+// one proxy in front (Render), so req.ip is the caller and not the proxy
+app.set("trust proxy", 1);
 
 const origins = env.CORS_ORIGINS === "*" ? true : env.CORS_ORIGINS.split(",").map((s) => s.trim());
 app.use(
   cors({
     origin: origins,
-    exposedHeaders: ["mcp-session-id"],
-    allowedHeaders: ["content-type", "authorization", "mcp-session-id", "last-event-id"],
+    exposedHeaders: ["mcp-session-id", "www-authenticate"],
+    allowedHeaders: ["content-type", "authorization", "mcp-session-id", "mcp-protocol-version", "last-event-id"],
+    // browser-based MCP clients need to read the sign-in hint
+
   }),
 );
 app.use(express.json({ limit: "1mb" }));
@@ -43,6 +48,9 @@ app.get("/api/info", (_req, res) => {
       "POST /api/eval/token with { diet, allergens, city, budget } -> { token }. Use it as the MCP Bearer token.",
   });
 });
+
+// ---- OAuth sign-in for assistants ----
+app.use(oauthRouter);
 
 // ---- MCP (Streamable HTTP) ----
 app.post("/mcp", handleMcpPost);

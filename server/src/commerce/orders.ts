@@ -2,10 +2,11 @@ import { prisma } from "../db/client.js";
 import { getUser, toProfile, normalizeDiet, HttpError } from "./users.js";
 import { toDishView } from "./restaurants.js";
 import { travelMinutes } from "./geo.js";
-import { getCartView, clearCart } from "./cart.js";
+import { getCartView, clearCart, voidConfirmations } from "./cart.js";
 import { checkDishSafety } from "../guardrails/guardrails.js";
 import { CONFIRMATION_TTL_MS, HIGH_VALUE_THRESHOLD } from "../lib/types.js";
 import { orderEvents } from "./simulator.js";
+import { withLock } from "../lib/lock.js";
 import type { OrderStatus } from "@prisma/client";
 
 interface SnapshotItem {
@@ -38,6 +39,8 @@ export interface PreviewResult {
   deliveryAddress: string;
   expiresAt: string;
   needsHighValueConfirm: boolean;
+  budget: number;
+  overBudget: boolean;
   message: string;
 }
 
@@ -95,6 +98,8 @@ export async function previewOrder(userId: string): Promise<PreviewResult> {
     city: user.city,
   };
 
+  // only the newest preview can be placed
+  await voidConfirmations(userId);
   const confirmation = await prisma.orderConfirmation.create({
     data: {
       userId,
@@ -116,9 +121,13 @@ export async function previewOrder(userId: string): Promise<PreviewResult> {
     deliveryAddress: snapshot.deliveryAddress,
     expiresAt: confirmation.expiresAt.toISOString(),
     needsHighValueConfirm,
+    budget: user.defaultBudget,
+    overBudget: total > user.defaultBudget,
     message: needsHighValueConfirm
       ? `This order is ₹${total} (over ₹${HIGH_VALUE_THRESHOLD}). Confirm again that the user really wants to spend this much before placing.`
-      : `Show this summary to the user and get an explicit "yes" before calling place_order.`,
+      : total > user.defaultBudget
+        ? `This is ₹${total - user.defaultBudget} over the user's ₹${user.defaultBudget} budget. Say so, and get an explicit "yes" before calling place_order.`
+        : `Show this summary to the user and get an explicit "yes" before calling place_order.`,
   };
 }
 
@@ -149,7 +158,11 @@ export async function getPendingConfirmation(userId: string): Promise<string | n
  * belonging to this user. There is no code path that creates an Order without
  * one. This is why confirmation lives in code, not the prompt.
  */
-export async function placeOrder(userId: string, confirmationId: string): Promise<OrderView> {
+export function placeOrder(userId: string, confirmationId: string): Promise<OrderView> {
+  return withLock(`order:${userId}`, () => placeUnlocked(userId, confirmationId));
+}
+
+async function placeUnlocked(userId: string, confirmationId: string): Promise<OrderView> {
   if (!confirmationId || typeof confirmationId !== "string") {
     throw new HttpError(400, "A confirmation id from preview_order is required");
   }
@@ -283,10 +296,12 @@ export async function cancelOrder(userId: string, orderId: string): Promise<Orde
       `Order is ${order.status} and can no longer be cancelled (only before it's out for delivery).`,
     );
   }
-  await prisma.order.update({
-    where: { id: orderId },
+  // only if it has not moved on since we looked
+  const done = await prisma.order.updateMany({
+    where: { id: orderId, status: { in: cancellable } },
     data: { status: "CANCELLED", cancelledAt: new Date() },
   });
+  if (done.count !== 1) throw new HttpError(409, "The order just went out for delivery and can no longer be cancelled.");
   orderEvents.emit("update", { userId, orderId, status: "CANCELLED" });
   return getOrderView(userId, orderId);
 }

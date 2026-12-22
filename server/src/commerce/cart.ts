@@ -1,5 +1,6 @@
 import { prisma } from "../db/client.js";
 import { getUser, toProfile, HttpError } from "./users.js";
+import { withLock } from "../lib/lock.js";
 import { toDishView } from "./restaurants.js";
 import { travelMinutes } from "./geo.js";
 import { checkDishSafety } from "../guardrails/guardrails.js";
@@ -28,6 +29,8 @@ export interface CartView {
   etaMinutes: number | null;
   needsHighValueConfirm: boolean;
   empty: boolean;
+  budget: number;
+  overBudget: boolean;
 }
 
 /** A preview is only valid for the cart it showed: any edit voids it. */
@@ -88,6 +91,8 @@ export async function getCartView(userId: string): Promise<CartView> {
     etaMinutes,
     needsHighValueConfirm: total > HIGH_VALUE_THRESHOLD,
     empty: items.length === 0,
+    budget: user.defaultBudget,
+    overBudget: total > user.defaultBudget,
   };
 }
 
@@ -97,11 +102,11 @@ export async function getCartView(userId: string): Promise<CartView> {
  *  - the restaurant must be open
  *  - a cart holds items from one restaurant only
  */
-export async function addToCart(
-  userId: string,
-  dishId: string,
-  qty = 1,
-): Promise<CartView> {
+export function addToCart(userId: string, dishId: string, qty = 1): Promise<CartView> {
+  return withLock(userId, () => addUnlocked(userId, dishId, qty));
+}
+
+async function addUnlocked(userId: string, dishId: string, qty: number): Promise<CartView> {
   if (qty < 1 || qty > 50) throw new HttpError(400, "qty must be between 1 and 50");
 
   const user = await getUser(userId);
@@ -115,6 +120,11 @@ export async function addToCart(
 
   if (!dish.restaurant.isOpen) {
     throw new HttpError(409, `${dish.restaurant.name} is currently closed and can't take orders`);
+  }
+
+  // delivery does not cross cities
+  if (dish.restaurant.city !== profile.city) {
+    throw new HttpError(409, `${dish.restaurant.name} is in ${dish.restaurant.city} and does not deliver to ${profile.city}`);
   }
 
   // GUARDRAIL: never add an unsafe dish, whatever the model asked.

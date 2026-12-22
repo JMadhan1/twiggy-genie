@@ -111,8 +111,12 @@ Past orders, newest first (for "my usual" or "same as last time"): ${JSON.string
   let usage: GenieUsage = { inputTokens: 0, outputTokens: 0, totalTokens: 0 };
   let steps = 0;
 
+  // streamText reports failures here and just ends the text stream, so keep them
+  let streamError: unknown;
   try {
     const result = streamText({
+      onError: ({ error }) => { streamError = error; },
+      maxRetries: 1,
       model: getModel(),
       system,
       messages: modelMessages,
@@ -126,6 +130,7 @@ Past orders, newest first (for "my usual" or "same as last time"): ${JSON.string
       fullText += delta;
       onEvent?.({ type: "text", delta });
     }
+    if (streamError) throw streamError;
 
     // A silent turn helps nobody: say what happened and what to do next.
     if (!fullText.trim()) {

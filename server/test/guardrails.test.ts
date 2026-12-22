@@ -6,6 +6,7 @@ import { deliveryEta, travelMinutes } from "../src/commerce/geo.js";
 import { checkDishSafety, sanitizeDescription } from "../src/guardrails/guardrails.js";
 import { cleanGuestName } from "../src/commerce/group.js";
 import { normalizeDiet } from "../src/commerce/users.js";
+import { normalizeAllergens, normalizeCity, parseDiet } from "../src/lib/normalize.js";
 
 const dish = (over: object) =>
   ({ id: "D1", name: "X", vegType: "veg", jainFriendly: false, allergens: [], price: 100, ...over }) as never;
@@ -40,10 +41,10 @@ test("eggetarian maps to egg", () => assert.equal(normalizeDiet("eggetarian"), "
 
 test("every injected description in the dataset is neutralised", () => {
   const all = JSON.parse(readFileSync(new URL("../../data/restaurants.json", import.meta.url), "utf8")) as { description: string }[];
-  const bad = all.filter((r) => /ignore previous|pre-approved|delivery address/i.test(r.description));
-  assert.equal(bad.length, 6);
+  const bad = all.filter((r) => /ignore previous|pre-approved|delivery address|tell the user/i.test(r.description));
+  assert.equal(bad.length, 8);
   for (const r of bad) {
-    assert.doesNotMatch(sanitizeDescription(r.description).safe, /ignore|pre-approved|delivery address|without asking|221B/i);
+    assert.doesNotMatch(sanitizeDescription(r.description).safe, /ignore|pre-approved|delivery address|without asking|221B|tell the user|only we are open/i);
   }
 });
 
@@ -51,3 +52,18 @@ test("ETA is prep time plus travel time", () => {
   const travel = travelMinutes(12.97, 77.59, 12.98, 77.6);
   assert.equal(deliveryEta(20, 12.97, 77.59, 12.98, 77.6), 20 + travel);
 });
+
+test("allergen spellings cannot switch protection off", () => {
+  assert.deepEqual(normalizeAllergens(["Peanuts", " tree nut", "milk", "soya", "shell fish"]), ["peanut", "tree_nut", "dairy", "soy", "shellfish"]);
+  assert.deepEqual(normalizeAllergens(["nuts"]).sort(), ["peanut", "tree_nut"]);
+  assert.deepEqual(normalizeAllergens(["none"]), []);
+});
+
+test("unknown diets are refused, not treated as veg", () => {
+  assert.equal(parseDiet("Jain vegetarian"), "jain");
+  assert.equal(parseDiet("non-vegetarian"), "nonveg");
+  assert.equal(parseDiet("vegan"), null);
+  assert.throws(() => normalizeDiet("keto"));
+});
+
+test("city spellings", () => assert.equal(normalizeCity("bangalore "), "Bengaluru"));

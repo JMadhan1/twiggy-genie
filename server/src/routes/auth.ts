@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { signup, login, getUser, updateProfile, toProfile } from "../commerce/users.js";
 import { requireAuth } from "./middleware.js";
+import { tooManyAttempts } from "../lib/limiter.js";
 import { clearCart, voidConfirmations } from "../commerce/cart.js";
 
 export const authRouter = Router();
@@ -27,19 +28,6 @@ const loginSchema = z.object({
   email: z.string().email(),
   password: z.string(),
 });
-
-// Slow down password guessing: 10 tries per email and address every 10 minutes.
-const attempts = new Map<string, { n: number; until: number }>();
-function tooManyAttempts(key: string): boolean {
-  const now = Date.now();
-  if (attempts.size > 10_000) attempts.clear();
-  const a = attempts.get(key);
-  if (!a || a.until < now) {
-    attempts.set(key, { n: 1, until: now + 600_000 });
-    return false;
-  }
-  return ++a.n > 10;
-}
 
 authRouter.post("/login", async (req, res) => {
   if (tooManyAttempts(`${req.ip}:${String(req.body?.email).toLowerCase()}`)) {

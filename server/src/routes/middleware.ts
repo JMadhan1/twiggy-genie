@@ -1,6 +1,7 @@
 import type { Request, Response, NextFunction } from "express";
 import { bearerFromHeader, verifyToken } from "../lib/auth.js";
 import { HttpError } from "../commerce/users.js";
+import { ZodError } from "zod";
 
 declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace
@@ -34,6 +35,10 @@ export function errorHandler(
 ): void {
   if (err instanceof HttpError) {
     res.status(err.status).json({ error: err.message });
+    return;
+  }
+  if (err instanceof ZodError) {
+    res.status(400).json({ error: err.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ") });
     return;
   }
   console.error("[error]", err);

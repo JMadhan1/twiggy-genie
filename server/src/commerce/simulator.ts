@@ -65,10 +65,12 @@ async function tick(stageMs: number): Promise<void> {
 
     const next = ORDER_FLOW[idx + 1]!;
     const nextField = STAGE_TIMESTAMP[next]!;
-    await prisma.order.update({
-      where: { id: order.id },
+    // skip if it was cancelled or moved since the list was read
+    const moved = await prisma.order.updateMany({
+      where: { id: order.id, status: order.status },
       data: { status: next, [nextField]: new Date() },
     });
+    if (moved.count !== 1) continue;
     orderEvents.emit("update", { userId: order.userId, orderId: order.id, status: next });
   }
 }

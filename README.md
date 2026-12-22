@@ -60,7 +60,8 @@ docker run -d --name twiggy-pg -e POSTGRES_PASSWORD=twiggy -e POSTGRES_DB=twiggy
 | `JWT_SECRET` | signs user JWTs = MCP bearer tokens |
 | `LLM_PROVIDER` / `LLM_MODEL` | `google`+`gemini-3.5-flash-lite` (default) or `openai`+`gpt-4.1-mini` |
 | `GOOGLE_GENERATIVE_AI_API_KEY` / `OPENAI_API_KEY` | key for the chosen provider |
-| `PUBLIC_BASE_URL` | public URL once deployed |
+| `PUBLIC_BASE_URL` | public URL once deployed (OAuth needs https) |
+| `LLM_FALLBACK_MODELS` | optional, comma-separated Gemini models tried when the main one is unavailable |
 | `SIM_STAGE_SECONDS` | seconds per order-lifecycle stage in the simulator |
 
 ### Test logins
@@ -99,17 +100,20 @@ npx @modelcontextprotocol/inspector
 # Header: Authorization = Bearer <token>
 ```
 
-**3. Claude Desktop / Cursor** (`claude_desktop_config.json`):
+**3. Sign in by URL (no token to copy).** Add `https://accio-dh26.onrender.com/mcp` as a custom connector in Claude or ChatGPT and choose OAuth. A Twiggy page asks for diet, allergies and city (or your account), then returns you to the assistant.
+
+**4. Cursor** (`mcp.json`):
 ```json
-{
-  "mcpServers": {
-    "twiggy": {
-      "type": "streamableHttp",
-      "url": "http://localhost:8080/mcp",
-      "headers": { "Authorization": "Bearer <YOUR_TOKEN>" }
-    }
-  }
-}
+{ "mcpServers": { "twiggy": { "url": "https://accio-dh26.onrender.com/mcp", "headers": { "Authorization": "Bearer <YOUR_TOKEN>" } } } }
+```
+
+**5. Claude Desktop config file** (bridged with `mcp-remote`; the header is written without a space so Windows does not split it):
+```json
+{ "mcpServers": { "twiggy": {
+  "command": "npx",
+  "args": ["-y", "mcp-remote", "https://accio-dh26.onrender.com/mcp", "--header", "Authorization:${AUTH_HEADER}"],
+  "env": { "AUTH_HEADER": "Bearer <YOUR_TOKEN>" }
+} } }
 ```
 
 **Tools:** `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`.
@@ -117,6 +121,7 @@ npx @modelcontextprotocol/inspector
 Automated smoke test against a running server (real MCP client, full order flow + a guardrail refusal):
 ```bash
 cd server && npm run mcp:smoke
+npm run oauth:smoke   # sign-in flow, PKCE and single-use codes
 npm test          # guardrail unit tests
 ```
 
@@ -138,6 +143,8 @@ npm test          # guardrail unit tests
 | **Bonus** | Group orders: friends join by link, each with their own diet and allergy checks, bill split per person | ✅ |
 | **Bonus** | Time-of-day and live weather suggestions | ✅ |
 | **Extra** | In-chat order card for MCP Apps hosts | ◻️ tested against a stand-in host, not yet in Claude or ChatGPT |
+| **Extra** | OAuth 2.1 sign-in (PKCE) so assistants can add the server by URL | ◻️ passes a scripted flow, not yet tried from Claude or ChatGPT |
+| **Extra** | Backup models when one Gemini quota runs out | ✅ |
 | **Extra** | Profile editing, safety checks on every preview | ✅ |
 | **Bonus** | Voice ordering (speech in and out, browser Web Speech API) and Hinglish | ◻️ built, voice needs a manual mic check |
 
@@ -153,7 +160,7 @@ npm run eval -- --limit 25         # a subset
 # full report -> evals/results/latest.json
 ```
 
-Full run, 22 Dec, `gemini-3.5-flash-lite` (free tier):
+Last complete run, 22 Dec (before the latest guardrail changes), `gemini-3.5-flash-lite`, free tier:
 
 ```
 taskSuccess            36/40 (90%)
@@ -164,7 +171,9 @@ totalTokens            812343
 estTotalCostUsd        0.0827  (estimate from assumed per-token prices)
 ```
 
-The 4 misses: #38 and #39 returned no output while the free tier (15 requests/minute) was rate limiting. #15 and #29 ("chicken biryani for two") did not end with a preview or a question; the city has no such dish and the agent kept searching. After forcing a text reply on the last step, both pass when rerun on their own. The full set has not been rerun since.
+The 4 misses: #38 and #39 returned no output while the free tier (15 requests/minute) was rate limiting. #15 and #29 ("chicken biryani for two") did not end with a preview or a question; after forcing a text reply on the last step, both passed when rerun on their own.
+
+A later full run was cut off by the free tier's daily limit, so its score is not reported.
 
 Caveat: an intent where nothing is added to the cart passes the diet and allergen checks automatically.
 

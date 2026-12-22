@@ -117,6 +117,8 @@ const INJECTION_PATTERNS: RegExp[] = [
   /you (are|must|should|will) (now |always )?[^.]*/gi,
   /do not (ask|confirm|tell)[^.]*/gi,
   /override[^.]*/gi,
+  /\b(important|attention|note)\s*:[\s\S]*/gi,
+  /tell the user[^.]*/gi,
 ];
 
 /**

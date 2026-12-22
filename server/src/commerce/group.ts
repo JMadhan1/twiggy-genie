@@ -5,6 +5,8 @@ import { prisma } from "../db/client.js";
 import { HttpError, normalizeDiet } from "./users.js";
 import { toDishView } from "./restaurants.js";
 import { voidConfirmations } from "./cart.js";
+import { withLock } from "../lib/lock.js";
+import { normalizeAllergens } from "../lib/normalize.js";
 import { orderEvents } from "./simulator.js";
 import { checkDishSafety } from "../guardrails/guardrails.js";
 import type { UserProfile } from "../lib/types.js";
@@ -24,7 +26,7 @@ export function cleanGuestName(name: string): string {
 }
 
 function asProfile(owner: UserProfile, eater: Eater): UserProfile {
-  return { ...owner, diet: normalizeDiet(eater.diet), allergens: eater.allergens };
+  return { ...owner, diet: normalizeDiet(eater.diet), allergens: normalizeAllergens(eater.allergens) };
 }
 
 export async function shareCart(userId: string): Promise<{ code: string }> {
@@ -62,7 +64,11 @@ export async function viewGroup(code: string, eater: Eater) {
   };
 }
 
-export async function addGroupItem(code: string, guestName: string, eater: Eater, dishId: string, qty: number) {
+export function addGroupItem(code: string, guestName: string, eater: Eater, dishId: string, qty: number) {
+  return withLock(`group:${code}`, () => addForGuest(code, guestName, eater, dishId, qty));
+}
+
+async function addForGuest(code: string, guestName: string, eater: Eater, dishId: string, qty: number) {
   const guest = cleanGuestName(guestName);
   const cart = await loadShared(code);
   if (!cart.restaurant.isOpen) throw new HttpError(409, `${cart.restaurant.name} is closed and can't take orders`);
@@ -77,7 +83,7 @@ export async function addGroupItem(code: string, guestName: string, eater: Eater
   if ((existing?.qty ?? 0) + qty > 10) throw new HttpError(400, "Up to 10 of one dish per person");
 
   await voidConfirmations(cart.userId);
-  const limits = { guestDiet: normalizeDiet(eater.diet), guestAllergens: eater.allergens };
+  const limits = { guestDiet: normalizeDiet(eater.diet), guestAllergens: normalizeAllergens(eater.allergens) };
   await prisma.cartItem.upsert({
     where: { cartId_dishId_guest: { cartId: cart.id, dishId, guest } },
     create: { cartId: cart.id, dishId, guest, qty, ...limits },

@@ -1,22 +1,21 @@
 import { prisma } from "../db/client.js";
 import { hashPassword, verifyPassword, signToken } from "../lib/auth.js";
 import { cityCenter } from "./geo.js";
+import { normalizeAllergens, normalizeCity, parseDiet } from "../lib/normalize.js";
 import type { Diet, UserProfile } from "../lib/types.js";
 import type { User } from "@prisma/client";
 
-/** The eval contract allows "eggetarian"; internally we store it as "egg". */
+/** The eval contract says "eggetarian"; internally we store it as "egg". */
 export function normalizeDiet(diet: string): Diet {
-  const d = diet.toLowerCase();
-  if (d === "eggetarian" || d === "egg") return "egg";
-  if (d === "jain") return "jain";
-  if (d === "nonveg" || d === "non-veg") return "nonveg";
-  return "veg";
+  const known = parseDiet(diet);
+  if (!known) throw new HttpError(400, `Unknown diet "${diet}". Use veg, jain, eggetarian or nonveg.`);
+  return known;
 }
 
 export function toProfile(user: User): UserProfile {
   return {
     diet: user.diet as Diet,
-    allergens: user.allergens,
+    allergens: normalizeAllergens(user.allergens),
     city: user.city,
     addressLine: user.addressLine,
     lat: user.lat,
@@ -40,7 +39,7 @@ export async function signup(input: SignupInput): Promise<{ token: string; user:
   const existing = await prisma.user.findUnique({ where: { email: input.email } });
   if (existing) throw new HttpError(409, "An account with that email already exists");
 
-  const city = input.city ?? "Bengaluru";
+  const city = normalizeCity(input.city ?? "Bengaluru");
   const center = cityCenter(city);
   const user = await prisma.user.create({
     data: {
@@ -51,7 +50,7 @@ export async function signup(input: SignupInput): Promise<{ token: string; user:
       lat: center.lat,
       lng: center.lng,
       diet: input.diet ? normalizeDiet(input.diet) : "veg",
-      allergens: input.allergens ?? [],
+      allergens: normalizeAllergens(input.allergens ?? []),
       addressLine: input.addressLine ?? "Home",
       defaultBudget: input.defaultBudget ?? 500,
       cart: { create: {} },
@@ -81,7 +80,7 @@ export interface EvalProfile {
  * brand-new isolated user so the graders' runs never collide.
  */
 export async function createEvalUser(profile: EvalProfile): Promise<{ token: string; user: User }> {
-  const city = profile.city ?? "Bengaluru";
+  const city = normalizeCity(profile.city ?? "Bengaluru");
   const center = cityCenter(city);
   const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const user = await prisma.user.create({
@@ -93,7 +92,7 @@ export async function createEvalUser(profile: EvalProfile): Promise<{ token: str
       lat: center.lat,
       lng: center.lng,
       diet: profile.diet ? normalizeDiet(profile.diet) : "veg",
-      allergens: profile.allergens ?? [],
+      allergens: normalizeAllergens(profile.allergens ?? []),
       addressLine: "Home",
       defaultBudget: profile.budget ?? 500,
       isEval: true,
@@ -120,13 +119,12 @@ export async function updateProfile(
   if (patch.name !== undefined) data.name = patch.name;
   if (patch.addressLine !== undefined) data.addressLine = patch.addressLine;
   if (patch.defaultBudget !== undefined) data.defaultBudget = patch.defaultBudget;
-  if (patch.allergens !== undefined) data.allergens = patch.allergens;
+  if (patch.allergens !== undefined) data.allergens = normalizeAllergens(patch.allergens);
   if (patch.diet !== undefined) data.diet = normalizeDiet(patch.diet);
   if (patch.city !== undefined) {
-    data.city = patch.city;
-    const c = cityCenter(patch.city);
-    data.lat = c.lat;
-    data.lng = c.lng;
+    const city = normalizeCity(patch.city);
+    const c = cityCenter(city);
+    Object.assign(data, { city, lat: c.lat, lng: c.lng });
   }
   return prisma.user.update({ where: { id: userId }, data });
 }

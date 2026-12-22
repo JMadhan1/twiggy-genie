@@ -204,3 +204,10 @@ model OrderItem {
   order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
   dish  Dish  @relation(fields: [dishId], references: [id])
 }
+
+// Assistants that registered themselves to use OAuth sign-in.
+model OAuthClient {
+  id        String   @id
+  data      Json
+  createdAt DateTime @default(now())
+}

@@ -1,9 +1,10 @@
 import { prisma } from "../db/client.js";
 import { deliveryEta, travelMinutes } from "./geo.js";
-import { checkDishSafety, sanitizeDescription } from "../guardrails/guardrails.js";
+import { checkDishSafety } from "../guardrails/guardrails.js";
 import type { DishView, UserProfile, VegType } from "../lib/types.js";
 import type { Dish, Restaurant } from "@prisma/client";
 import { HttpError } from "./users.js";
+import { normalizeCity } from "../lib/normalize.js";
 
 export function toDishView(d: Dish): DishView {
   return {
@@ -58,7 +59,7 @@ export async function searchRestaurants(
   profile: UserProfile,
   filters: SearchFilters,
 ): Promise<RestaurantResult[]> {
-  const city = filters.city ?? profile.city;
+  const city = normalizeCity(filters.city ?? profile.city);
   const openNow = filters.openNow ?? true;
   const limit = Math.min(filters.limit ?? 10, 30);
 
@@ -115,7 +116,7 @@ export async function searchRestaurants(
       rating: r.rating,
       isOpen: r.isOpen,
       priceBand: r.priceBand,
-      description: sanitizeDescription(r.descriptionSafe || r.description).safe,
+      description: `${r.cuisine} restaurant in ${r.city}`,
       etaMinutes: eta,
       matchingDishCount: matching.length,
       sampleDishes: sample,
@@ -186,7 +187,7 @@ export async function getMenu(
       city: r.city,
       rating: r.rating,
       isOpen: r.isOpen,
-      description: sanitizeDescription(r.descriptionSafe || r.description).safe,
+      description: `${r.cuisine} restaurant in ${r.city}`,
       etaMinutes: minPrep + travel,
     },
     dishes,
