@@ -2,6 +2,10 @@
 
 const TOKEN_KEY = "twiggy_token";
 
+// Empty when the server also serves this app. Set VITE_API_URL at build time
+// when the frontend is hosted separately (for example on Vercel).
+export const API_BASE: string = (import.meta.env.VITE_API_URL ?? "").replace(/\/+$/, "");
+
 export function getToken(): string | null {
   return localStorage.getItem(TOKEN_KEY);
 }
@@ -14,7 +18,7 @@ export function clearToken(): void {
 
 async function req<T>(path: string, opts: RequestInit = {}): Promise<T> {
   const token = getToken();
-  const res = await fetch(path, {
+  const res = await fetch(API_BASE + path, {
     ...opts,
     headers: {
       "Content-Type": "application/json",
@@ -121,7 +125,7 @@ export async function streamChat(
   signal?: AbortSignal,
 ): Promise<void> {
   const token = getToken();
-  const res = await fetch("/api/genie/chat", {
+  const res = await fetch(`${API_BASE}/api/genie/chat`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -162,7 +166,7 @@ export async function streamChat(
 export function subscribeOrders(onUpdate: (orderId: string, status: string) => void): () => void {
   const token = getToken();
   if (!token) return () => {};
-  const es = new EventSource(`/api/genie/orders/stream?token=${encodeURIComponent(token)}`);
+  const es = new EventSource(`${API_BASE}/api/genie/orders/stream?token=${encodeURIComponent(token)}`);
   es.onmessage = (ev) => {
     try {
       const data = JSON.parse(ev.data);

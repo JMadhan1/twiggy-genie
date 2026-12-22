@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { api, setToken } from "../lib/api.ts";
+import { api, setToken, API_BASE } from "../lib/api.ts";
 
 // /demo: a guided tour for reviewers. Scenarios run through the real agent;
 // the safety checks call the API directly, so they work without the LLM.
@@ -27,7 +27,7 @@ export function Demo() {
   const [results, setResults] = useState<CheckResult[]>([]);
   const [token, setMcpToken] = useState("");
   const [error, setError] = useState("");
-  const mcpUrl = `${location.origin}/mcp`;
+  const mcpUrl = `${API_BASE || location.origin}/mcp`;
 
   async function run(s: (typeof SCENARIOS)[number]) {
     setBusy(s.title);
@@ -50,7 +50,7 @@ export function Demo() {
       // A throwaway token that does not replace the visitor's session.
       const t = (await api.evalToken({ diet: "veg", allergens: ["peanut"], city: "Bengaluru" })).token;
       for (const c of CHECKS) {
-        const res = await fetch(c.path, {
+        const res = await fetch(API_BASE + c.path, {
           method: "POST",
           headers: { "Content-Type": "application/json", Authorization: `Bearer ${t}` },
           body: JSON.stringify(c.body),
