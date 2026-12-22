@@ -110,6 +110,8 @@ Past orders, newest first (for "my usual" or "same as last time"): ${JSON.string
       messages: modelMessages,
       tools: aiTools,
       stopWhen: stepCountIs(MAX_STEPS),
+      // Never run out of steps silently: the last one must answer in words.
+      prepareStep: ({ stepNumber }) => (stepNumber === MAX_STEPS - 1 ? { toolChoice: "none" } : {}),
     });
 
     for await (const delta of result.textStream) {
