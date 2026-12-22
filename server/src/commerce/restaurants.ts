@@ -83,6 +83,12 @@ export async function searchRestaurants(
       .map(toDishView)
       .filter((d) => placeHit || dishHit(d.name))
       .filter((d) => dishMatchesFilters(d, filters))
+      // every dish offered must itself arrive in time, not just the quickest one
+      .filter(
+        (d) =>
+          !filters.maxEtaMinutes ||
+          deliveryEta(d.prepMinutes, profile.lat, profile.lng, r.lat, r.lng) <= filters.maxEtaMinutes,
+      )
       .filter((d) => (filters.includeUnsafe ? true : checkDishSafety(d, profile).safe));
 
     if (matching.length === 0) continue;
@@ -90,7 +96,6 @@ export async function searchRestaurants(
     // fastest matching dish drives the restaurant ETA
     const fastest = matching.reduce((a, b) => (a.prepMinutes <= b.prepMinutes ? a : b));
     const eta = deliveryEta(fastest.prepMinutes, profile.lat, profile.lng, r.lat, r.lng);
-    if (filters.maxEtaMinutes && eta > filters.maxEtaMinutes) continue;
 
     const sample = [...matching]
       .sort(
@@ -128,6 +133,7 @@ function dishMatchesFilters(d: DishView, f: SearchFilters): boolean {
 }
 
 export interface MenuDish extends DishView {
+  etaMinutes: number;
   safe: boolean;
   conflicts: string[];
 }
@@ -162,7 +168,7 @@ export async function getMenu(
   let dishes: MenuDish[] = r.dishes.map((d) => {
     const view = toDishView(d);
     const safety = checkDishSafety(view, profile);
-    return { ...view, safe: safety.safe, conflicts: safety.reasons };
+    return { ...view, etaMinutes: view.prepMinutes + travel, safe: safety.safe, conflicts: safety.reasons };
   });
   if (opts.safeOnly) dishes = dishes.filter((d) => d.safe);
 
