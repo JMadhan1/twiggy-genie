@@ -14,7 +14,8 @@ RUN apt-get update -y && apt-get install -y openssl && rm -rf /var/lib/apt/lists
 
 WORKDIR /app/server
 COPY server/package.json server/package-lock.json* ./
-RUN npm install --no-audit --no-fund
+# prisma and tsx run at boot but are devDependencies, which production installs skip
+RUN npm install --include=dev --no-audit --no-fund
 COPY server/ ./
 RUN npx prisma generate
 
