@@ -7,6 +7,7 @@ import { checkDishSafety } from "../guardrails/guardrails.js";
 import { CONFIRMATION_TTL_MS, HIGH_VALUE_THRESHOLD } from "../lib/types.js";
 import { orderEvents } from "./simulator.js";
 import { withLock } from "../lib/lock.js";
+import { splitByEater, kitchenNote, ALLERGY_CAVEAT, type Share } from "../lib/receipt.js";
 import type { OrderStatus } from "@prisma/client";
 
 interface SnapshotItem {
@@ -27,6 +28,7 @@ interface OrderSnapshot {
   etaMinutes: number;
   deliveryAddress: string;
   city: string;
+  kitchenNote?: string;
 }
 
 export interface PreviewResult {
@@ -41,6 +43,10 @@ export interface PreviewResult {
   needsHighValueConfirm: boolean;
   budget: number;
   overBudget: boolean;
+  split: Share[];
+  /** saved with the order for the kitchen */
+  kitchenNote: string;
+  allergyCaveat: string;
   message: string;
 }
 
@@ -96,6 +102,7 @@ export async function previewOrder(userId: string): Promise<PreviewResult> {
     etaMinutes: eta,
     deliveryAddress: user.addressLine, // from profile, trusted
     city: user.city,
+    kitchenNote: kitchenNote(items, profile.allergens),
   };
 
   // only the newest preview can be placed
@@ -123,6 +130,9 @@ export async function previewOrder(userId: string): Promise<PreviewResult> {
     needsHighValueConfirm,
     budget: user.defaultBudget,
     overBudget: total > user.defaultBudget,
+    split: splitByEater(items),
+    kitchenNote: snapshot.kitchenNote ?? "",
+    allergyCaveat: snapshot.kitchenNote ? ALLERGY_CAVEAT : "",
     message: needsHighValueConfirm
       ? `This order is ₹${total} (over ₹${HIGH_VALUE_THRESHOLD}). Confirm again that the user really wants to spend this much before placing.`
       : total > user.defaultBudget

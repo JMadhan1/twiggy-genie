@@ -35,6 +35,14 @@ export function CartPanel({ cart, order, open, onClose, onQty, owner }: Props) {
     setLink(url);
     try { await navigator.clipboard.writeText(url); setCopied(true); } catch { setCopied(false); }
   }
+  const [splitCopied, setSplitCopied] = useState(false);
+  async function copySplit() {
+    if (!cart) return;
+    const rows = cart.split.map((s) => `${s.who}: ₹${s.amount}`).join("\n");
+    await navigator.clipboard.writeText(`${cart.restaurantName}, total ₹${cart.total}\n${rows}`);
+    setSplitCopied(true);
+    setTimeout(() => setSplitCopied(false), 2500);
+  }
   const stage = order ? FLOW.findIndex((s) => s.id === order.status) : -1;
   return (
     <aside className={`cart-col ${open ? "open" : ""}`}>
@@ -77,6 +85,11 @@ export function CartPanel({ cart, order, open, onClose, onQty, owner }: Props) {
                 </section>
               );
             })}
+            {cart.split.length > 0 && (
+              <button className="btn ghost invite" onClick={copySplit}>
+                <Icon name="receipt" size={16} /> {splitCopied ? "Copied, paste it in your group" : "Copy who owes what"}
+              </button>
+            )}
             <button className="btn ghost invite" onClick={invite}><Icon name="plus" size={16} /> Order with friends</button>
             {link && (
               <p className="share" role="status">

@@ -40,6 +40,9 @@ button:disabled{opacity:.5;cursor:default}
       card.appendChild(r);
     });
     var t = el("div", undefined, "row total"); t.appendChild(el("span", "Total")); t.appendChild(el("span", "₹" + d.total)); card.appendChild(t);
+    (d.split || []).forEach(function(s){ card.appendChild(el("div", s.who + " pays ₹" + s.amount, "sub")); });
+    if (d.kitchenNote) card.appendChild(el("div", "Kitchen note: " + d.kitchenNote, "sub"));
+    if (d.allergyCaveat) card.appendChild(el("div", d.allergyCaveat, "sub"));
     if (d.deliveryAddress) card.appendChild(el("div", "Deliver to " + d.deliveryAddress, "sub"));
     if (d.confirmationId) {
       var u = el("ul");

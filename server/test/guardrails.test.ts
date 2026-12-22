@@ -1,4 +1,5 @@
 // Unit tests for the safety rules. Run: npm test (no database or API key needed).
+import { splitByEater, kitchenNote } from "../src/lib/receipt.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -67,3 +68,11 @@ test("unknown diets are refused, not treated as veg", () => {
 });
 
 test("city spellings", () => assert.equal(normalizeCity("bangalore "), "Bengaluru"));
+
+test("group orders are split per eater, with each one's allergies in the kitchen note", () => {
+  const lines = [{ unitPrice: 100, qty: 2 }, { unitPrice: 50, qty: 1, guest: "Asha", guestAllergens: ["tree_nut"] }];
+  assert.deepEqual(splitByEater(lines), [{ who: "You", amount: 200 }, { who: "Asha", amount: 50 }]);
+  assert.deepEqual(splitByEater([lines[0]!]), []);
+  assert.equal(kitchenNote(lines, ["peanut"]), "Account holder: allergic to peanut; Asha: allergic to tree nut");
+  assert.equal(kitchenNote([lines[0]!], []), "");
+});

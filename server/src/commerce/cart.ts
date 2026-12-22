@@ -1,6 +1,7 @@
 import { prisma } from "../db/client.js";
 import { getUser, toProfile, HttpError } from "./users.js";
 import { withLock } from "../lib/lock.js";
+import { splitByEater, type Share } from "../lib/receipt.js";
 import { toDishView } from "./restaurants.js";
 import { travelMinutes } from "./geo.js";
 import { checkDishSafety } from "../guardrails/guardrails.js";
@@ -31,6 +32,8 @@ export interface CartView {
   empty: boolean;
   budget: number;
   overBudget: boolean;
+  /** who owes what on a group order; empty otherwise */
+  split: Share[];
 }
 
 /** A preview is only valid for the cart it showed: any edit voids it. */
@@ -93,6 +96,7 @@ export async function getCartView(userId: string): Promise<CartView> {
     empty: items.length === 0,
     budget: user.defaultBudget,
     overBudget: total > user.defaultBudget,
+    split: splitByEater(items),
   };
 }
 

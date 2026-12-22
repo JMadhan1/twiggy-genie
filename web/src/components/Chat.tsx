@@ -23,6 +23,9 @@ interface Preview {
   etaMinutes: number;
   deliveryAddress: string;
   needsHighValueConfirm: boolean;
+  split?: { who: string; amount: number }[];
+  kitchenNote?: string;
+  allergyCaveat?: string;
 }
 
 interface Place {
@@ -273,7 +276,9 @@ export function Chat({ onActivity, user, order }: Props) {
               <div className="row" key={`${it.name}-${it.guest ?? ""}`}><img src={photo(foodFor(it.name), 80)} alt="" /><span>{it.qty}× {it.name}{it.guest ? <small> for {it.guest}</small> : null}</span><b>₹{it.qty * it.unitPrice}</b></div>
             ))}
             <div className="row sum"><span>Total</span><span>₹{preview.total}</span></div>
+            {preview.split?.map((s) => <small key={s.who}>{s.who} pays ₹{s.amount}</small>)}
             <small>Deliver to {preview.deliveryAddress}</small>
+            {preview.kitchenNote && <small>Kitchen note: {preview.kitchenNote}. {preview.allergyCaveat}</small>}
             <ul className="checks-row" aria-label="Checked by the server">
               <li><Icon name="shield" size={13} /> Diet and allergies checked</li>
               <li><Icon name="check" size={13} /> Restaurant open</li>

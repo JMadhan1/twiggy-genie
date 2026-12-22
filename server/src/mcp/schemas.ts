@@ -12,6 +12,8 @@ const dish = o({
 
 const line = o({ dishId: z.string(), name: z.string(), unitPrice: z.number(), qty: z.number() });
 
+const split = z.array(o({ who: z.string(), amount: z.number() }));
+
 const cart = {
   restaurantId: z.string().nullable(),
   restaurantName: z.string().nullable(),
@@ -23,6 +25,7 @@ const cart = {
   empty: z.boolean(),
   budget: z.number(),
   overBudget: z.boolean(),
+  split,
 };
 
 const order = {
@@ -57,6 +60,7 @@ export const outputShapes: Record<string, z.ZodRawShape> = {
     items: z.array(line), total: z.number(), etaMinutes: z.number(), deliveryAddress: z.string(),
     expiresAt: z.string(), needsHighValueConfirm: z.boolean(), message: z.string(),
     budget: z.number(), overBudget: z.boolean(),
+    split, kitchenNote: z.string(), allergyCaveat: z.string(),
   },
   place_order: order,
   track_order: order,

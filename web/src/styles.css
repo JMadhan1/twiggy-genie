@@ -249,3 +249,4 @@ img { max-width: 100%; display: block; }
 .livecard span { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; background: var(--ink); color: #fff; animation: bob 1.4s ease-in-out infinite; }
 .livecard small { display: block; font-size: 12px; }
 @media (max-width: 480px) { .topbar { padding: 8px 12px; gap: 8px; } .topbar .word { font-size: 17px; } .profile-chip { gap: 6px; } .profile-chip .demo-link { display: none; } }
+.ticket > small { display: block; margin-top: 4px; }

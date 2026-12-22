@@ -112,6 +112,7 @@ export interface CartView {
   etaMinutes: number | null;
   needsHighValueConfirm: boolean;
   empty: boolean;
+  split: { who: string; amount: number }[];
 }
 export interface OrderView {
   orderId: string;
