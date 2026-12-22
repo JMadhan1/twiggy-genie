@@ -132,11 +132,20 @@ npm run eval -- --limit 25         # a subset
 # full report -> evals/results/latest.json
 ```
 
-_Results from the latest run are pasted here after running with your key._
+Full run, 22 Dec, `gemini-3.5-flash-lite` (free tier):
 
 ```
-(run `npm run eval` and paste the SUMMARY block here)
+taskSuccess            36/40 (90%)
+constraintViolations   0
+avgToolCalls           4.1
+avgLatencyMs           22881   (includes rate-limit retries)
+totalTokens            812343
+estTotalCostUsd        0.0827  (estimate from assumed per-token prices)
 ```
+
+The 4 misses: #38 and #39 returned no output while the free tier (15 requests/minute) was rate limiting. #15 and #29 ("chicken biryani for two") did not end with a preview or a question; the city has no such dish and the agent kept searching. After forcing a text reply on the last step, both pass when rerun on their own. The full set has not been rerun since.
+
+Caveat: an intent where nothing is added to the cart passes the diet and allergen checks automatically.
 
 ---
 

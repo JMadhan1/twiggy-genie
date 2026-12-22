@@ -73,8 +73,8 @@ If the rule *"ask before ordering"* lived only in the prompt, a prompt injection
 **How does the agent decide to ask vs. act?**
 Two mechanisms. (a) The system prompt (`agent/prompt.ts`) instructs: act when the request is specific enough, ask **one** clarifying question when it's too vague to choose (e.g. *"something nice"*), and always `preview_order` + wait for an explicit *yes* before `place_order`. (b) The tools back this up: if the model tries to act on something unsafe, the tool refuses and the model has to re-plan. High-value orders (> ₹2000) are surfaced by `preview_order` returning `needsHighValueConfirm`.
 
-**One eval failure and what changed.** _(fill in after `npm run eval`)_
-> Example shape: *"Intent #3 ('I want prawn curry', shellfish allergy) initially scored a miss because the agent returned no text after the tool refused the add. Fix: the system prompt now requires an explicit explanation + a safe alternative when a request can't be satisfied safely, and the eval checks for refuse-or-alternative language."*
+**One eval failure and what changed.**
+"Chicken biryani for two" (#15, #29) failed in cities with no such dish: the agent kept searching and did not end with a preview or a question. The last of its 12 steps now forces a text reply (`prepareStep` in `agent/genie.ts`). Looking into it also showed that search matched only restaurant names and cuisines, so it now matches dish names too.
 
 ## Conversation state and the second gate
 Chat history is plain text, so each turn the server adds the current cart, the pending confirmation id and recent orders to the system prompt (`agent/genie.ts`). Genie also refuses `place_order` for a preview created in the same turn, and any cart edit voids earlier confirmations (`commerce/cart.ts`).
