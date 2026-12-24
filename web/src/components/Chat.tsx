@@ -26,6 +26,8 @@ interface Preview {
   split?: { who: string; amount: number }[];
   kitchenNote?: string;
   allergyCaveat?: string;
+  repeatOf?: { orderId: string; minutesAgo: number } | null;
+  spentLast30Days?: number;
 }
 
 interface Place {
@@ -287,6 +289,8 @@ export function Chat({ onActivity, user, order }: Props) {
                 : <li><Icon name="check" size={13} /> Within budget</li>}
               <li><Icon name="check" size={13} /> No extra fees</li>
             </ul>
+            {preview.repeatOf && <div className="warn">You ordered these same items {preview.repeatOf.minutesAgo} min ago.</div>}
+            {!!preview.spentLast30Days && <small>With this order: ₹{preview.spentLast30Days + preview.total} in the last 30 days</small>}
             {preview.needsHighValueConfirm && <div className="warn">High-value order: please double-check.</div>}
             <div className="actions">
               <button className="btn" onClick={() => send("Yes, place this order")}>Yes, place it</button>

@@ -49,6 +49,8 @@ button:disabled{opacity:.5;cursor:default}
       u.appendChild(el("li", "✓ Diet and allergens checked"));
       u.appendChild(el("li", "✓ Restaurant open"));
       u.appendChild(el("li", "✓ Not ordered yet"));
+      if (d.repeatOf) u.appendChild(el("li", "You ordered this " + d.repeatOf.minutesAgo + " min ago", "warn"));
+      if (d.spentLast30Days) u.appendChild(el("li", "With this: ₹" + (d.spentLast30Days + d.total) + " in 30 days"));
       if (d.needsHighValueConfirm) u.appendChild(el("li", "Over ₹2000: you will be asked twice", "warn"));
       card.appendChild(u);
       var b = el("button", "Yes, place this order");

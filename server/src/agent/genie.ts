@@ -79,7 +79,7 @@ Past orders, newest first (for "my usual" or "same as last time"): ${JSON.string
             throw new HttpError(409, "The user has not seen this preview yet. Show it and wait for their yes.");
           }
           if (t.name === "place_order" && askedAgainThisTurn.has(String(args.confirmationId))) {
-            throw new HttpError(409, "Ask the user to confirm the amount, and wait for their reply.");
+            throw new HttpError(409, "Ask the user to confirm again, and wait for their reply.");
           }
           const result = await t.handler(userId, args ?? {});
           if (t.name === "preview_order") {
@@ -90,7 +90,7 @@ Past orders, newest first (for "my usual" or "same as last time"): ${JSON.string
           return result;
         } catch (e) {
           const message = e instanceof HttpError ? e.message : (e as Error).message;
-          if (t.name === "place_order" && /confirm the amount again/.test(message)) {
+          if (t.name === "place_order" && /Ask the user to confirm again/.test(message)) {
             askedAgainThisTurn.add(String(args.confirmationId));
           }
           const errResult = { ok: false, error: message };

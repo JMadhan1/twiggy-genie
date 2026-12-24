@@ -62,6 +62,9 @@ Restaurant ──< Dish
 ## 3b. MCP surface
 Every tool declares an input and an output schema and returns `structuredContent` alongside text. `view_cart`, `preview_order`, `place_order` and `track_order` link to `ui://twiggy/order-card.html` (MCP Apps), so hosts that support it draw the order and its checks inside the chat. Other clients ignore it and use the text.
 
+## 3b-2. Repeat orders
+`lib/repeat.ts` compares dishes and quantities with orders from the last 30 minutes. A match is refused once by `place_order`, the same mechanism as the ₹2000 rule.
+
 ## 3c. Sign-in for assistants
 `mcp/oauth.ts` uses the MCP SDK's authorization router: metadata discovery, dynamic client registration and PKCE. A 401 from `/mcp` carries `WWW-Authenticate` pointing at the metadata. The consent page creates a profile or signs in, and the code exchanges for the same JWT the rest of the app uses. Codes and form values are signed with a separate key so they can never act as tokens, codes work once, and script-like redirect URIs are refused.
 

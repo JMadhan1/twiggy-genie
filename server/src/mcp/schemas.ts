@@ -61,6 +61,7 @@ export const outputShapes: Record<string, z.ZodRawShape> = {
     expiresAt: z.string(), needsHighValueConfirm: z.boolean(), message: z.string(),
     budget: z.number(), overBudget: z.boolean(),
     split, kitchenNote: z.string(), allergyCaveat: z.string(),
+    repeatOf: o({ orderId: z.string(), minutesAgo: z.number() }).nullable(), spentLast30Days: z.number(),
   },
   place_order: order,
   track_order: order,

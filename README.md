@@ -145,6 +145,7 @@ npm test          # guardrail unit tests
 | **Extra** | In-chat order card for MCP Apps hosts | ◻️ tested against a stand-in host, not yet in Claude or ChatGPT |
 | **Extra** | OAuth 2.1 sign-in (PKCE) so assistants can add the server by URL | ◻️ passes a scripted flow, not yet tried from Claude or ChatGPT |
 | **Extra** | Kitchen allergy note with an honest shared-kitchen warning; who-owes-what on group orders ([why](docs/RESEARCH.md)) | ✅ |
+| **Extra** | Repeat-order guard (same items within 30 minutes need a second yes) and a 30-day spend line at preview | ✅ |
 | **Extra** | Backup models when one Gemini quota runs out | ✅ |
 | **Extra** | Profile editing, safety checks on every preview | ✅ |
 | **Bonus** | Voice ordering (speech in and out, browser Web Speech API) and Hinglish | ◻️ built, voice needs a manual mic check |

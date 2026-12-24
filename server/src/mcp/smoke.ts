@@ -112,7 +112,7 @@ async function main() {
   const bigPreview = parse(await client.callTool({ name: "preview_order", arguments: {} }) as never);
   const bigId = bigPreview.json.confirmationId as string;
   const first = parse(await client.callTool({ name: "place_order", arguments: { confirmationId: bigId } }) as never);
-  check("high-value order is refused the first time", first.isError && /confirm the amount/.test(first.text), first.text);
+  check("high-value order is refused the first time", first.isError && /over ₹2000.*confirm again/.test(first.text), first.text);
   const second = parse(await client.callTool({ name: "place_order", arguments: { confirmationId: bigId } }) as never);
   check("high-value order places after the second confirmation", second.json.status === "PLACED", second.text);
 

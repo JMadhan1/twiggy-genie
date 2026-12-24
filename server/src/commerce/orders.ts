@@ -7,6 +7,7 @@ import { checkDishSafety } from "../guardrails/guardrails.js";
 import { CONFIRMATION_TTL_MS, HIGH_VALUE_THRESHOLD } from "../lib/types.js";
 import { orderEvents } from "./simulator.js";
 import { withLock } from "../lib/lock.js";
+import { findRepeat } from "../lib/repeat.js";
 import { splitByEater, kitchenNote, ALLERGY_CAVEAT, type Share } from "../lib/receipt.js";
 import type { OrderStatus } from "@prisma/client";
 
@@ -31,6 +32,18 @@ interface OrderSnapshot {
   kitchenNote?: string;
 }
 
+/** Orders from the last 30 days that were not cancelled, newest first. */
+async function recentOrders(userId: string) {
+  return prisma.order.findMany({
+    where: { userId, status: { not: "CANCELLED" }, placedAt: { gt: new Date(Date.now() - 30 * 86_400_000) } },
+    include: { items: true },
+    orderBy: { placedAt: "desc" },
+  });
+}
+
+const asPast = (orders: Awaited<ReturnType<typeof recentOrders>>) =>
+  orders.map((o) => ({ orderId: o.id, placedAt: o.placedAt, lines: o.items }));
+
 export interface PreviewResult {
   confirmationId: string;
   restaurantId: string;
@@ -47,6 +60,10 @@ export interface PreviewResult {
   /** saved with the order for the kitchen */
   kitchenNote: string;
   allergyCaveat: string;
+  /** an identical order placed in the last 30 minutes, if any */
+  repeatOf: { orderId: string; minutesAgo: number } | null;
+  /** total of this account's orders in the last 30 days, before this one */
+  spentLast30Days: number;
   message: string;
 }
 
@@ -118,6 +135,9 @@ export async function previewOrder(userId: string): Promise<PreviewResult> {
   });
 
   const needsHighValueConfirm = total > HIGH_VALUE_THRESHOLD;
+  const past = await recentOrders(userId);
+  const repeatOf = findRepeat(items, asPast(past));
+  const spentLast30Days = past.reduce((s, o) => s + o.totalAmount, 0);
   return {
     confirmationId: confirmation.id,
     restaurantId: snapshot.restaurantId,
@@ -133,7 +153,11 @@ export async function previewOrder(userId: string): Promise<PreviewResult> {
     split: splitByEater(items),
     kitchenNote: snapshot.kitchenNote ?? "",
     allergyCaveat: snapshot.kitchenNote ? ALLERGY_CAVEAT : "",
-    message: needsHighValueConfirm
+    repeatOf,
+    spentLast30Days,
+    message: repeatOf
+      ? `The same items were ordered ${repeatOf.minutesAgo} minutes ago (order ${repeatOf.orderId}). Tell the user and ask if they really want it again.`
+      : needsHighValueConfirm
       ? `This order is ₹${total} (over ₹${HIGH_VALUE_THRESHOLD}). Confirm again that the user really wants to spend this much before placing.`
       : total > user.defaultBudget
         ? `This is ₹${total - user.defaultBudget} over the user's ₹${user.defaultBudget} budget. Say so, and get an explicit "yes" before calling place_order.`
@@ -209,12 +233,17 @@ async function placeUnlocked(userId: string, confirmationId: string): Promise<Or
     }
   }
 
-  // GUARDRAIL: a high-value order is refused once, so the user is asked again.
-  if (snapshot.total > HIGH_VALUE_THRESHOLD && !confirmation.reconfirmAsked) {
+  // GUARDRAIL: a high-value or repeated order is refused once, so the user is asked again.
+  const repeatOf = findRepeat(snapshot.items, asPast(await recentOrders(userId)));
+  const reasons = [
+    ...(snapshot.total > HIGH_VALUE_THRESHOLD ? [`it is ₹${snapshot.total}, over ₹${HIGH_VALUE_THRESHOLD}`] : []),
+    ...(repeatOf ? [`the same items were ordered ${repeatOf.minutesAgo} minutes ago`] : []),
+  ];
+  if (reasons.length && !confirmation.reconfirmAsked) {
     await prisma.orderConfirmation.update({ where: { id: confirmation.id }, data: { reconfirmAsked: true } });
     throw new HttpError(
       409,
-      `This order is ₹${snapshot.total}, over ₹${HIGH_VALUE_THRESHOLD}. Ask the user to confirm the amount again, then call place_order with the same confirmation id.`,
+      `Not placed yet because ${reasons.join(" and ")}. Ask the user to confirm again, then call place_order with the same confirmation id.`,
     );
   }
 

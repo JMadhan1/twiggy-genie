@@ -1,4 +1,5 @@
 // Unit tests for the safety rules. Run: npm test (no database or API key needed).
+import { findRepeat } from "../src/lib/repeat.js";
 import { splitByEater, kitchenNote } from "../src/lib/receipt.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -75,4 +76,11 @@ test("group orders are split per eater, with each one's allergies in the kitchen
   assert.deepEqual(splitByEater([lines[0]!]), []);
   assert.equal(kitchenNote(lines, ["peanut"]), "Account holder: allergic to peanut; Asha: allergic to tree nut");
   assert.equal(kitchenNote([lines[0]!], []), "");
+});
+
+test("the same order again within 30 minutes is noticed", () => {
+  const past = [{ orderId: "o1", placedAt: new Date(0), lines: [{ dishId: "D1", qty: 2 }] }];
+  assert.deepEqual(findRepeat([{ dishId: "D1", qty: 1 }, { dishId: "D1", qty: 1 }], past, 5 * 60_000), { orderId: "o1", minutesAgo: 5 });
+  assert.equal(findRepeat([{ dishId: "D1", qty: 1 }], past, 5 * 60_000), null);
+  assert.equal(findRepeat([{ dishId: "D1", qty: 2 }], past, 45 * 60_000), null);
 });
