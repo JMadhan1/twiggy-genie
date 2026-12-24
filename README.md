@@ -33,7 +33,7 @@ India AI Open · Round 2 · **AI Engineer · Build**
 ## How an order flows
 
 ```mermaid
-flowchart LR
+flowchart TD
   A["Genie web chat"] --> T
   B["Claude, Cursor or MCP Inspector"] -->|"/mcp + bearer token"| T
   T["8 shared tools"] --> G{"Guardrails in code<br/>allergen · diet · open · city"}
