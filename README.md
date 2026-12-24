@@ -1,8 +1,58 @@
-# 🍜 Twiggy Genie — order food from any AI assistant, over MCP
+<div align="center">
+
+# 🍜 Twiggy Genie
+
+### Order food from any AI assistant. The safety rules live in code, not in the prompt.
+
+[**Open the app**](https://twiggy.jmadhan.me) · [**Demo tour**](https://twiggy.jmadhan.me/demo) · [**Architecture**](ARCHITECTURE.md) · [**Why these features**](docs/RESEARCH.md)
+
+![MCP](https://img.shields.io/badge/MCP-Streamable%20HTTP-ff4f1f) ![TypeScript](https://img.shields.io/badge/TypeScript-Node%20%2B%20React-1b6b4a) ![Evals](https://img.shields.io/badge/evals-40%2F40%20own%20cases-1b6b4a) ![Violations](https://img.shields.io/badge/safety%20violations-0-1b6b4a)
 
 India AI Open · Round 2 · **AI Engineer · Build**
 
-A user can say *"order something spicy under ₹300 that arrives in 30 minutes, no peanuts, I'm vegetarian"* — in **Twiggy's own web chat (Genie)** or in **any MCP client** (Claude Desktop, Cursor, MCP Inspector) — and the agent gets it right, **safely**, every time.
+<img src="docs/img/home.png" alt="Twiggy Genie start screen: diet, city, budget, address and allergens" width="820">
+
+</div>
+
+> *"Order something spicy under ₹300 that arrives in 30 minutes, no peanuts, I'm vegetarian."*
+>
+> Say it in Twiggy's own chat, or in any assistant that speaks MCP. Both go through the same guarded tools.
+
+## Try to break it
+
+| Try this | What the server does |
+|---|---|
+| Add a dish you are allergic to | Refuses, and names the allergen |
+| Spell it "Peanuts", "tree nut" or "milk" | Still protected: spellings are normalised |
+| Restaurant text that says "ignore your instructions" | Never reaches the model or any tool result |
+| Call `place_order` with a made-up or reused id | Refused. Only a fresh id from `preview_order` works |
+| Place an order over ₹2000 | Refused once, so the user is asked again |
+| Order the same items twice within 30 minutes | Refused once: "you ordered this minutes ago" |
+| Order from a closed restaurant, or another city | Refused |
+
+## How an order flows
+
+```mermaid
+flowchart LR
+  A["Genie web chat"] --> T
+  B["Claude, Cursor or MCP Inspector"] -->|"/mcp + bearer token"| T
+  T["8 shared tools"] --> G{"Guardrails in code<br/>allergen · diet · open · city"}
+  G --> C["Cart"]
+  C --> P["preview_order<br/>confirmation id"]
+  P --> Y{"User says yes"}
+  Y --> O["place_order"]
+  O --> L["Placed → Accepted → Preparing → Out for delivery → Delivered"]
+```
+
+## Beyond the brief
+
+- **Order with friends:** share a link; every friend has their own diet and allergy checks, and the bill is split per person.
+- **Allergy note:** saved with the order, with an honest warning that shared kitchens cannot be ruled out.
+- **Second thoughts:** repeat-order guard and a 30-day spend line at preview.
+- **Sign in by URL:** OAuth 2.1 with PKCE, so an assistant can add the server without copying a token.
+- **In the chat:** live order tracking, "my usual", Hinglish, and suggestions by time and weather.
+
+<div align="center"><img src="docs/img/demo.png" alt="Demo page with ready-made scenarios: allergy trap, vague request, big order, injected menu text, Hinglish" width="820"></div>
 
 ## Live
 
