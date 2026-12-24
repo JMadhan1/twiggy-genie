@@ -16,7 +16,7 @@
     "mcp:smoke": "tsx src/mcp/smoke.ts",
     "oauth:smoke": "tsx src/mcp/oauth-smoke.ts",
     "eval": "tsx ../evals/run-evals.ts",
-    "test": "tsx --test test/guardrails.test.ts"
+    "test": "tsx --import ./test/env.ts --test test/guardrails.test.ts"
   },
   "dependencies": {
     "@ai-sdk/google": "4.0.148",
