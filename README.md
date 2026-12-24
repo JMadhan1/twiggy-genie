@@ -203,6 +203,9 @@ Per the rules — any AI tool is allowed, and I must understand every line.
 - **My part:** chose the track and requirements, supplied the API key, directed the UI (light theme, animations), and reviewed the result.
 - **Verification (run by Claude in my environment):** REST and guardrail battery, MCP client smoke test, type-check, web build, browser order flow and `npm run eval`.
 
+- **Later rounds (22 to 24 Dec), also Claude:** a second AI agent reviewed the code adversarially and found real gaps (allergen spellings, two injections that slipped through, double-order races); Claude fixed them, added OAuth sign-in, did the desk research in `docs/RESEARCH.md` and built the features it pointed to.
+- **Checked against the live server on 24 Dec:** the eval-token contract, the eight tools and their schemas, search filters, allergen, diet, closed-restaurant, confirmation and ₹2000 rules, the order lifecycle with live push, and a multi-turn chat. Not checked live: voice, and connecting from Claude or ChatGPT.
+
 **For the walkthrough, be ready to explain** (`ARCHITECTURE.md` covers each):
 1. *Why the confirmation id lives in code* → `server/src/commerce/orders.ts` (`previewOrder`/`placeOrder`).
 2. *How the agent decides to ask vs. act* → `server/src/agent/prompt.ts` + clarifying/confirm logic.
