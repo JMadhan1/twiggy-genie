@@ -60,6 +60,7 @@ model User {
   cart          Cart?
   orders        Order[]
   confirmations OrderConfirmation[]
+  reviews       Review[]
 }
 
 // ---------------------------------------------------------------------------
@@ -83,8 +84,9 @@ model Restaurant {
   priceBand   Int
 
   dishes Dish[]
-  carts  Cart[]
-  orders Order[]
+  carts   Cart[]
+  orders  Order[]
+  reviews Review[]
 
   @@index([city])
   @@index([cuisine])
@@ -210,4 +212,20 @@ model OAuthClient {
   id        String   @id
   data      Json
   createdAt DateTime @default(now())
+}
+
+// Only someone with a delivered order can review, once per restaurant.
+model Review {
+  id           String   @id @default(cuid())
+  userId       String
+  restaurantId String
+  stars        Int
+  text         String   @default("")
+  createdAt    DateTime @default(now())
+
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, restaurantId])
+  @@index([restaurantId])
 }

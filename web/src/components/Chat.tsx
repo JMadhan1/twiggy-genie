@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useCallback } from "react";
+import { RestaurantSheet } from "./RestaurantSheet.tsx";
 import { streamChat, type ChatMessage, type GenieEvent, type OrderView, type PublicUser } from "../lib/api.ts";
 import { Confetti, RichText } from "../lib/ui.tsx";
 import { Icon, Logo, foodFor, photo, type Food } from "../lib/art.tsx";
@@ -64,7 +65,10 @@ const STEPS: Record<string, [string, string]> = {
 
 /** Swipeable cards for whatever the latest search returned. */
 function Places({ places, onPick }: { places: Place[]; onPick: (p: Place) => void }) {
+  const [open, setOpen] = useState("");
+  const close = useCallback(() => setOpen(""), []);
   return (
+    <>
     <div className="rail">
       {places.slice(0, 6).map((p, i) => (
         <article className="place" key={p.id} style={{ animationDelay: `${i * 90}ms` }}>
@@ -77,10 +81,13 @@ function Places({ places, onPick }: { places: Place[]; onPick: (p: Place) => voi
             <small><span className="rating"><Icon name="star" size={12} /> {p.rating}</span> {p.cuisine}</small>
             <small>{p.sampleDishes[0]?.name} · ₹{p.sampleDishes[0]?.price}</small>
             <button type="button" onClick={() => onPick(p)}>See menu</button>
+            <button type="button" className="place-details" onClick={() => setOpen(p.id)}>Map, prices, reviews</button>
           </div>
         </article>
       ))}
     </div>
+    {open && <RestaurantSheet restaurantId={open} onClose={close} />}
+    </>
   );
 }
 

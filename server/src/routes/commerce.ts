@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { listReviews, saveReview } from "../commerce/reviews.js";
 import { z } from "zod";
 import { requireAuth } from "./middleware.js";
 import { getUser, toProfile, createEvalUser } from "../commerce/users.js";
@@ -95,6 +96,16 @@ commerceRouter.get("/restaurants/:id/menu", async (req, res) => {
   const safeOnly = req.query.safeOnly === "true";
   const menu = await getMenu(req.params.id, toProfile(user), { safeOnly });
   res.json(menu);
+});
+
+// ---- Reviews ----
+const reviewSchema = z.object({ stars: z.number().int().min(1).max(5), text: z.string().trim().max(200).default("") });
+commerceRouter.get("/restaurants/:id/reviews", async (req, res) => {
+  res.json(await listReviews(String(req.params.id), req.userId!));
+});
+commerceRouter.post("/restaurants/:id/reviews", async (req, res) => {
+  const { stars, text } = reviewSchema.parse(req.body);
+  res.json(await saveReview(req.userId!, String(req.params.id), stars, text));
 });
 
 // ---- Cart ----

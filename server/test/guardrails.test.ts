@@ -1,4 +1,5 @@
 // Unit tests for the safety rules. Run: npm test (no database or API key needed).
+import { cheaperOffer } from "../src/lib/compare.js";
 import { findRepeat } from "../src/lib/repeat.js";
 import { splitByEater, kitchenNote } from "../src/lib/receipt.js";
 import { test } from "node:test";
@@ -83,4 +84,14 @@ test("the same order again within 30 minutes is noticed", () => {
   assert.deepEqual(findRepeat([{ dishId: "D1", qty: 1 }, { dishId: "D1", qty: 1 }], past, 5 * 60_000), { orderId: "o1", minutesAgo: 5 });
   assert.equal(findRepeat([{ dishId: "D1", qty: 1 }], past, 5 * 60_000), null);
   assert.equal(findRepeat([{ dishId: "D1", qty: 2 }], past, 45 * 60_000), null);
+});
+
+test("a cheaper same dish elsewhere is found, never the same restaurant or a dearer one", () => {
+  const offers = [
+    { restaurantId: "A", restaurant: "A", name: "Dosa", price: 80 },
+    { restaurantId: "B", restaurant: "B", name: "Dosa", price: 90 },
+    { restaurantId: "C", restaurant: "C", name: "Idli", price: 10 },
+  ];
+  assert.deepEqual(cheaperOffer({ name: "Dosa", price: 100 }, "A", offers), { restaurantId: "B", restaurant: "B", price: 90 });
+  assert.equal(cheaperOffer({ name: "Dosa", price: 80 }, "Z", offers), null);
 });

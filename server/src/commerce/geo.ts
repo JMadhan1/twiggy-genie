@@ -62,3 +62,9 @@ export function deliveryEta(
 ): number {
   return prepMinutes + travelMinutes(userLat, userLng, rLat, rLng);
 }
+
+export const mapUrl = (lat: number, lng: number) =>
+  `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lng}#map=16/${lat}/${lng}`;
+
+export const distanceKm = (aLat: number, aLng: number, bLat: number, bLng: number) =>
+  Math.round(haversineKm(aLat, aLng, bLat, bLng) * 10) / 10;

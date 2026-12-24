@@ -81,6 +81,10 @@ export const api = {
   track: (orderId?: string) =>
     req<OrderView>(`/api/orders/track${orderId ? `?orderId=${orderId}` : ""}`),
   orders: () => req<{ orders: OrderView[] }>("/api/orders"),
+  menu: (id: string) => req<MenuView>(`/api/restaurants/${id}/menu`),
+  reviews: (id: string) => req<ReviewsView>(`/api/restaurants/${id}/reviews`),
+  review: (id: string, stars: number, text: string) =>
+    req<ReviewsView>(`/api/restaurants/${id}/reviews`, { method: "POST", body: JSON.stringify({ stars, text }) }),
 };
 
 export interface GroupView {
@@ -114,8 +118,19 @@ export interface CartView {
   empty: boolean;
   split: { who: string; amount: number }[];
 }
+export interface MenuView {
+  restaurant: { id: string; name: string; rating: number; etaMinutes: number; lat: number; lng: number; distanceKm: number; mapUrl: string };
+  dishes: { id: string; name: string; price: number; safe: boolean; cheaperAt: { restaurant: string; price: number } | null }[];
+}
+export interface ReviewsView {
+  count: number;
+  average: number | null;
+  canReview: boolean;
+  reviews: { by: string; stars: number; text: string; mine: boolean }[];
+}
 export interface OrderView {
   orderId: string;
+  restaurantId: string;
   restaurantName: string;
   status: string;
   items: { name: string; unitPrice: number; qty: number }[];

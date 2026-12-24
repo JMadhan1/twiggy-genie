@@ -46,12 +46,19 @@ export const outputShapes: Record<string, z.ZodRawShape> = {
     results: z.array(o({
       id: z.string(), name: z.string(), cuisine: z.string(), city: z.string(), rating: z.number(),
       isOpen: z.boolean(), priceBand: z.number(), description: z.string(), etaMinutes: z.number(),
+      distanceKm: z.number(), mapUrl: z.string(),
       matchingDishCount: z.number(), sampleDishes: z.array(dish),
     })),
   },
   get_menu: {
-    restaurant: o({ id: z.string(), name: z.string(), cuisine: z.string(), isOpen: z.boolean(), etaMinutes: z.number() }),
-    dishes: z.array(dish.extend({ safe: z.boolean(), conflicts: z.array(z.string()), etaMinutes: z.number() })),
+    restaurant: o({
+      id: z.string(), name: z.string(), cuisine: z.string(), isOpen: z.boolean(), etaMinutes: z.number(),
+      lat: z.number(), lng: z.number(), distanceKm: z.number(), mapUrl: z.string(),
+      reviews: o({ count: z.number(), average: z.number().nullable() }),
+    }),
+    dishes: z.array(dish.extend({ safe: z.boolean(), conflicts: z.array(z.string()), etaMinutes: z.number(),
+      cheaperAt: o({ restaurantId: z.string(), restaurant: z.string(), price: z.number() }).nullable(),
+    })),
   },
   add_to_cart: cart,
   view_cart: cart,

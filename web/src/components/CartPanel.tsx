@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
+import { RestaurantSheet } from "./RestaurantSheet.tsx";
 import { api, type CartView, type OrderView } from "../lib/api.ts";
 import { CountUp } from "../lib/ui.tsx";
 import { Icon, foodFor, photo } from "../lib/art.tsx";
@@ -25,6 +26,8 @@ const rules = (diet: string, allergens: string[]) =>
 
 export function CartPanel({ cart, order, open, onClose, onQty, owner }: Props) {
   const [link, setLink] = useState("");
+  const [rating, setRating] = useState("");
+  const closeRating = useCallback(() => setRating(""), []);
   const [copied, setCopied] = useState(false);
   const eaters = [...new Set(cart?.items.map((i) => i.guest) ?? [])].sort();
   const grouped = eaters.some(Boolean);
@@ -117,8 +120,14 @@ export function CartPanel({ cart, order, open, onClose, onQty, owner }: Props) {
                 </div>
               </>
             )}
+            {order.status === "DELIVERED" && (
+              <button className="btn ghost invite" onClick={() => setRating(order.restaurantId)}>
+                <Icon name="star" size={16} /> Rate this restaurant
+              </button>
+            )}
           </div>
         )}
+        {rating && <RestaurantSheet restaurantId={rating} onClose={closeRating} />}
       </div>
 
       {cart && !cart.empty && (

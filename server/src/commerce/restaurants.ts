@@ -1,5 +1,7 @@
 import { prisma } from "../db/client.js";
-import { deliveryEta, travelMinutes } from "./geo.js";
+import { deliveryEta, travelMinutes, distanceKm, mapUrl } from "./geo.js";
+import { cheaperOffer } from "../lib/compare.js";
+import { reviewSummary } from "./reviews.js";
 import { checkDishSafety } from "../guardrails/guardrails.js";
 import type { DishView, UserProfile, VegType } from "../lib/types.js";
 import type { Dish, Restaurant } from "@prisma/client";
@@ -46,6 +48,8 @@ export interface RestaurantResult {
   priceBand: number;
   description: string; // sanitized — safe to show
   etaMinutes: number;
+  distanceKm: number;
+  mapUrl: string;
   matchingDishCount: number;
   sampleDishes: DishView[];
 }
@@ -118,6 +122,8 @@ export async function searchRestaurants(
       priceBand: r.priceBand,
       description: `${r.cuisine} restaurant in ${r.city}`,
       etaMinutes: eta,
+      distanceKm: distanceKm(profile.lat, profile.lng, r.lat, r.lng),
+      mapUrl: mapUrl(r.lat, r.lng),
       matchingDishCount: matching.length,
       sampleDishes: sample,
     });
@@ -139,6 +145,8 @@ export interface MenuDish extends DishView {
   etaMinutes: number;
   safe: boolean;
   conflicts: string[];
+  /** the same dish for less at another open restaurant in this city */
+  cheaperAt: { restaurantId: string; restaurant: string; price: number } | null;
 }
 
 export interface MenuResult {
@@ -151,6 +159,11 @@ export interface MenuResult {
     isOpen: boolean;
     description: string;
     etaMinutes: number;
+    lat: number;
+    lng: number;
+    distanceKm: number;
+    mapUrl: string;
+    reviews: { count: number; average: number | null };
   };
   dishes: MenuDish[];
 }
@@ -168,10 +181,20 @@ export async function getMenu(
   if (!r) throw new HttpError(404, `Restaurant ${restaurantId} not found`);
 
   const travel = travelMinutes(profile.lat, profile.lng, r.lat, r.lng);
+  const offers = (
+    await prisma.dish.findMany({
+      where: { name: { in: r.dishes.map((d) => d.name) }, restaurant: { city: r.city, isOpen: true } },
+      include: { restaurant: { select: { name: true } } },
+    })
+  )
+    // only dishes this user could actually eat count as an alternative
+    .filter((d) => checkDishSafety(toDishView(d), profile).safe)
+    .map((d) => ({ restaurantId: d.restaurantId, restaurant: d.restaurant.name, name: d.name, price: d.price }));
+
   let dishes: MenuDish[] = r.dishes.map((d) => {
     const view = toDishView(d);
     const safety = checkDishSafety(view, profile);
-    return { ...view, etaMinutes: view.prepMinutes + travel, safe: safety.safe, conflicts: safety.reasons };
+    return { ...view, etaMinutes: view.prepMinutes + travel, safe: safety.safe, conflicts: safety.reasons, cheaperAt: cheaperOffer(view, r.id, offers) };
   });
   if (opts.safeOnly) dishes = dishes.filter((d) => d.safe);
 
@@ -189,6 +212,11 @@ export async function getMenu(
       isOpen: r.isOpen,
       description: `${r.cuisine} restaurant in ${r.city}`,
       etaMinutes: minPrep + travel,
+      lat: r.lat,
+      lng: r.lng,
+      distanceKm: distanceKm(profile.lat, profile.lng, r.lat, r.lng),
+      mapUrl: mapUrl(r.lat, r.lng),
+      reviews: await reviewSummary(r.id),
     },
     dishes,
   };
